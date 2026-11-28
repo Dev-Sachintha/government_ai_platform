@@ -1245,7 +1245,7 @@ def check_password():
 def _show_staff_recovery_codes():
     codes = st.session_state.get("staff_recovery_codes_once")
     if codes:
-        with st.sidebar.expander("🔑 Save your new recovery codes", expanded=True):
+        with st.expander("🔑 Save your new recovery codes", expanded=True):
             st.warning("These are 10 backup codes, each 8 digits and usable once. Save them securely; they are shown only now.")
             st.code("\\n".join(codes))
             if st.button("I have saved these codes", key="dismiss_staff_recovery_codes"):
@@ -1285,7 +1285,7 @@ def _render_staff_recovery_management(db_path, username):
 
 def _render_admin_decrypt_recovery_backup(db_path, username):
     """Admin-only, step-up-authenticated decrypt/export for Drive or a manually selected .enc file."""
-    with st.sidebar.expander("🔓 Decrypt 2FA Backup (.enc)", expanded=False):
+    with st.expander("🔓 Decrypt 2FA Backup (.enc)", expanded=False):
         st.caption(
             "Choose an encrypted .enc backup from your Google Drive or add a local .enc file. "
             "Decrypting either source requires a fresh 6-digit Authenticator code."
@@ -1410,7 +1410,7 @@ def _render_admin_decrypt_recovery_backup(db_path, username):
 
 def _render_google_drive_backup_settings(db_path, username):
     """Per-account Google Drive connection and encrypted recovery-code backup settings."""
-    with st.sidebar.expander("☁️ Google Drive Backup", expanded=False):
+    with st.expander("☁️ Google Drive Backup", expanded=False):
         params = st.query_params
         oauth_error = params.get("error")
         oauth_code = params.get("code")
@@ -1459,16 +1459,6 @@ def render_sidebar_controls(db_path, user_role):
         if st.button("🧭 Take a Tour", use_container_width=True, key="sidebar_take_product_tour"):
             st.session_state["product_tour_step"] = 0
             st.session_state["show_product_tour"] = True
-        # Every account is required to enroll in 2FA. All roles must be able to
-        # view their one-time recovery codes and manage their verified recovery email.
-        _show_staff_recovery_codes()
-        _render_staff_recovery_management(db_path, username)
-        _render_staff_recovery_email_setup(db_path, username)
-        if user_role == "admin":
-            _render_admin_decrypt_recovery_backup(db_path, username)
-        if user_role in ("admin", "analyst", "user"):
-            _render_google_drive_backup_settings(db_path, username)
-
         # Monitoring controls remain restricted to Admin and Analyst.
         if user_role in ("admin", "analyst"):
             if st.button("🖥️ Screen Monitor", use_container_width=True, key="sidebar_screen_monitor"):
@@ -2027,10 +2017,10 @@ def _show_product_tour(db_path, username, role):
                 "speech": "This is Live Analytics. Administrators can review platform activity, active sessions, account statistics and security events. Use the report period and charts to explore the available information."
             })
     steps.append({
-        "title": "🔐 Account Security & Help",
-        "description": "Protect your account with a strong password and the available two-factor authentication and recovery options. You can reopen this tour from the sidebar using Take a Tour.",
-        "tab": None,
-        "speech": "Finally, remember to protect your account. Use a strong password and keep your two factor authentication and recovery information safe. You can open this guided tour again at any time using Take a Tour in the sidebar. Thank you for using Government AI Platform."
+        "title": "🔐 Security Settings",
+        "description": "Open the Security tab to manage your account protection in one organized place. Two-factor authentication is required for Admin, Analyst and User accounts. You can review or regenerate one-time recovery codes, verify a recovery email, and manage your encrypted Google Drive backup. Admins can also decrypt a selected .enc backup after fresh authenticator verification. Keep recovery codes private.",
+        "tab": "Security",
+        "speech": "This is the Security tab. Two factor authentication is required for Admin, Analyst and User accounts. Here you can manage your recovery email, generate ten one time recovery codes, and check your encrypted Google Drive backup. Admins can also upload and verify an encrypted dot enc backup after entering a fresh authenticator code. Never share your recovery codes. You can return to this Security tab whenever you need to manage account protection."
     })
 
     idx = max(0, min(int(st.session_state.get("product_tour_step", 0)), len(steps)-1))
@@ -2312,6 +2302,7 @@ def main():
         ("phone", "📱 Mobile Phone Monitor", is_staff),
         ("pcmetrics", "📈 PC System Monitoring", is_staff),
         ("admin_dash", "📊 Live Analytics (Admin)", user_role == "admin"),
+        ("security", "🔐 Security", True),
     ]
     visible = [(k, label) for k, label, allowed in tab_defs if allowed]
     tabs = dict(zip([k for k, _ in visible], st.tabs([label for _, label in visible])))
@@ -2326,6 +2317,16 @@ def main():
         render_scan_tab(db_path, user_role, username, llm_cfg, _vision_model, on_change=save_now)
     with tabs["holo"]:
         render_holomotion_tab(db_path, llm_cfg, _vision_model, on_change=save_now)
+
+    with tabs["security"]:
+        st.header("🔐 Account Security")
+        st.caption("Manage your two-factor authentication recovery options and encrypted backup in one place.")
+        _show_staff_recovery_codes()
+        _render_staff_recovery_management(db_path, username)
+        _render_staff_recovery_email_setup(db_path, username)
+        _render_google_drive_backup_settings(db_path, username)
+        if user_role == "admin":
+            _render_admin_decrypt_recovery_backup(db_path, username)
 
     if is_staff:
         with tabs["web"]:
