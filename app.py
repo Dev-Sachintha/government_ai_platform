@@ -1283,8 +1283,8 @@ def _render_staff_recovery_management(db_path, username):
 
 
 
-def _render_admin_decrypt_recovery_backup(db_path, username):
-    """Admin-only, step-up-authenticated decrypt/export for Drive or a manually selected .enc file."""
+def _render_account_decrypt_recovery_backup(db_path, username):
+    """Let each signed-in account decrypt only its own recovery backup after fresh TOTP."""
     with st.expander("🔓 Decrypt 2FA Backup (.enc)", expanded=False):
         st.caption(
             "Choose an encrypted .enc backup from your Google Drive or add a local .enc file. "
@@ -1318,7 +1318,7 @@ def _render_admin_decrypt_recovery_backup(db_path, username):
                         payload = json.dumps({"recovery_codes": codes}, indent=2).encode("utf-8")
                         log_event(
                             db_path, username, "STAFF_RECOVERY_BACKUP_DECRYPTED",
-                            f"Admin decrypted and validated own Google Drive backup; valid_codes={len(codes)}.",
+                            f"Account owner decrypted and validated their own Google Drive backup; valid_codes={len(codes)}.",
                         )
                         st.success(
                             f"Decryption successful. {len(codes)} unique 8-digit recovery code(s) passed validation."
@@ -1337,7 +1337,7 @@ def _render_admin_decrypt_recovery_backup(db_path, username):
                     except Exception as exc:
                         log_event(
                             db_path, username, "STAFF_RECOVERY_BACKUP_DECRYPT_FAILED",
-                            f"Admin Drive backup decryption/verification failed: {type(exc).__name__}.",
+                            f"Account-owned Drive backup decryption/verification failed: {type(exc).__name__}.",
                         )
                         st.error(f"Could not decrypt or verify the Drive backup: {exc}")
 
@@ -1384,7 +1384,7 @@ def _render_admin_decrypt_recovery_backup(db_path, username):
                         payload = json.dumps({"recovery_codes": codes}, indent=2).encode("utf-8")
                         log_event(
                             db_path, username, "STAFF_RECOVERY_BACKUP_FILE_DECRYPTED",
-                            f"Admin decrypted and validated uploaded .enc backup; valid_codes={len(codes)}.",
+                            f"Account owner decrypted and validated uploaded .enc backup; valid_codes={len(codes)}.",
                         )
                         st.success(
                             f"File decrypted successfully. {len(codes)} unique 8-digit recovery code(s) passed validation."
@@ -1403,7 +1403,7 @@ def _render_admin_decrypt_recovery_backup(db_path, username):
                     except Exception as exc:
                         log_event(
                             db_path, username, "STAFF_RECOVERY_BACKUP_FILE_DECRYPT_FAILED",
-                            f"Uploaded .enc decryption/verification failed: {type(exc).__name__}.",
+                            f"Account-owned uploaded .enc decryption/verification failed: {type(exc).__name__}.",
                         )
                         st.error(f"Could not decrypt or verify the selected .enc file: {exc}")
 
@@ -2018,9 +2018,9 @@ def _show_product_tour(db_path, username, role):
             })
     steps.append({
         "title": "🔐 Security Settings",
-        "description": "Open the Security tab to manage your account protection in one organized place. Two-factor authentication is required for Admin, Analyst and User accounts. You can review or regenerate one-time recovery codes, verify a recovery email, and manage your encrypted Google Drive backup. Admins can also decrypt a selected .enc backup after fresh authenticator verification. Keep recovery codes private.",
+        "description": "Open the Security tab to manage your account protection in one organized place. Two-factor authentication is required for Admin, Analyst and User accounts. You can review or regenerate one-time recovery codes, verify a recovery email, and manage your encrypted Google Drive backup. Every account can decrypt only its own selected .enc backup after fresh authenticator verification. Keep recovery codes private.",
         "tab": "Security",
-        "speech": "This is the Security tab. Two factor authentication is required for Admin, Analyst and User accounts. Here you can manage your recovery email, generate ten one time recovery codes, and check your encrypted Google Drive backup. Admins can also upload and verify an encrypted dot enc backup after entering a fresh authenticator code. Never share your recovery codes. You can return to this Security tab whenever you need to manage account protection."
+        "speech": "This is the Security tab. Two factor authentication is required for Admin, Analyst and User accounts. Here you can manage your recovery email, generate ten one time recovery codes, and check your encrypted Google Drive backup. Every account can upload and verify its own encrypted dot enc backup after entering a fresh authenticator code. Never share your recovery codes. You can return to this Security tab whenever you need to manage account protection."
     })
 
     idx = max(0, min(int(st.session_state.get("product_tour_step", 0)), len(steps)-1))
@@ -2325,8 +2325,7 @@ def main():
         _render_staff_recovery_management(db_path, username)
         _render_staff_recovery_email_setup(db_path, username)
         _render_google_drive_backup_settings(db_path, username)
-        if user_role == "admin":
-            _render_admin_decrypt_recovery_backup(db_path, username)
+        _render_account_decrypt_recovery_backup(db_path, username)
 
     if is_staff:
         with tabs["web"]:
