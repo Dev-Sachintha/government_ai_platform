@@ -1284,12 +1284,14 @@ def _render_staff_recovery_management(db_path, username):
 
 
 def _render_admin_decrypt_recovery_backup(db_path, username):
-    """Admin-only, step-up-authenticated decrypt/export for the admin's own Drive backup."""
+    """Admin-only, step-up-authenticated decrypt/export for Drive or a manually selected .enc file."""
     with st.sidebar.expander("🔓 Decrypt 2FA Backup (.enc)", expanded=False):
         st.caption(
-            "Decrypt and validate the encrypted backup in your own connected Google Drive. "
-            "This action requires a fresh 6-digit Authenticator code."
+            "Choose an encrypted .enc backup from your Google Drive or add a local .enc file. "
+            "Decrypting either source requires a fresh 6-digit Authenticator code."
         )
+
+        st.markdown("**Google Drive backup**")
         with st.form("admin_decrypt_recovery_backup_form"):
             current_totp = st.text_input(
                 "Current 6-digit Authenticator code",
@@ -1297,7 +1299,7 @@ def _render_admin_decrypt_recovery_backup(db_path, username):
                 placeholder="000000",
                 type="password",
             )
-            submitted = st.form_submit_button("Decrypt & verify backup", type="primary")
+            submitted = st.form_submit_button("Decrypt & verify Drive backup", type="primary")
         if submitted:
             if len(current_totp.strip()) != 6 or not current_totp.strip().isdigit():
                 st.error("Enter a valid 6-digit Authenticator code.")
@@ -1313,10 +1315,7 @@ def _render_admin_decrypt_recovery_backup(db_path, username):
                 else:
                     try:
                         codes = auth_security.read_drive_recovery_backup(db_path, username)
-                        payload = json.dumps(
-                            {"recovery_codes": codes},
-                            indent=2,
-                        ).encode("utf-8")
+                        payload = json.dumps({"recovery_codes": codes}, indent=2).encode("utf-8")
                         log_event(
                             db_path, username, "STAFF_RECOVERY_BACKUP_DECRYPTED",
                             f"Admin decrypted and validated own Google Drive backup; valid_codes={len(codes)}.",
@@ -1338,9 +1337,75 @@ def _render_admin_decrypt_recovery_backup(db_path, username):
                     except Exception as exc:
                         log_event(
                             db_path, username, "STAFF_RECOVERY_BACKUP_DECRYPT_FAILED",
-                            f"Admin backup decryption/verification failed: {type(exc).__name__}.",
+                            f"Admin Drive backup decryption/verification failed: {type(exc).__name__}.",
                         )
                         st.error(f"Could not decrypt or verify the Drive backup: {exc}")
+
+        st.divider()
+        st.markdown("**📂 Add .enc File**")
+        uploaded_enc = st.file_uploader(
+            "Select encrypted recovery backup",
+            type=["enc"],
+            key="admin_recovery_enc_upload",
+            help="Select the encrypted .enc backup file from your computer. The file is processed in this session only.",
+        )
+        if uploaded_enc is not None:
+            st.caption(f"Selected: {uploaded_enc.name} • {uploaded_enc.size:,} bytes")
+        with st.form("admin_decrypt_uploaded_enc_form"):
+            uploaded_totp = st.text_input(
+                "Current 6-digit Authenticator code",
+                max_chars=6,
+                placeholder="000000",
+                type="password",
+                key="admin_uploaded_enc_totp",
+            )
+            uploaded_submitted = st.form_submit_button("Decrypt & verify selected .enc file")
+        if uploaded_submitted:
+            if uploaded_enc is None:
+                st.error("First add an encrypted .enc file.")
+            elif uploaded_enc.size <= 0 or uploaded_enc.size > 1024 * 1024:
+                st.error("The .enc file must be between 1 byte and 1 MB.")
+            elif len(uploaded_totp.strip()) != 6 or not uploaded_totp.strip().isdigit():
+                st.error("Enter a valid 6-digit Authenticator code.")
+            else:
+                status = auth_security.verify_totp_detailed(
+                    db_path, username, uploaded_totp.strip()
+                )
+                if status != "valid":
+                    if status == "already_used":
+                        st.error("That Authenticator code has already been used. Wait for the next code.")
+                    else:
+                        st.error("Authenticator code is invalid or expired.")
+                else:
+                    try:
+                        codes = auth_security._decrypt_and_validate_recovery_backup(
+                            uploaded_enc.getvalue(), expected_count=None
+                        )
+                        payload = json.dumps({"recovery_codes": codes}, indent=2).encode("utf-8")
+                        log_event(
+                            db_path, username, "STAFF_RECOVERY_BACKUP_FILE_DECRYPTED",
+                            f"Admin decrypted and validated uploaded .enc backup; valid_codes={len(codes)}.",
+                        )
+                        st.success(
+                            f"File decrypted successfully. {len(codes)} unique 8-digit recovery code(s) passed validation."
+                        )
+                        st.download_button(
+                            "⬇️ Download decrypted recovery codes (JSON)",
+                            data=payload,
+                            file_name="govai_recovery_codes_decrypted.json",
+                            mime="application/json",
+                            key="admin_download_uploaded_enc_recovery_backup",
+                        )
+                        st.warning(
+                            "This JSON contains sensitive one-time recovery codes. Store it securely "
+                            "and delete temporary copies after use."
+                        )
+                    except Exception as exc:
+                        log_event(
+                            db_path, username, "STAFF_RECOVERY_BACKUP_FILE_DECRYPT_FAILED",
+                            f"Uploaded .enc decryption/verification failed: {type(exc).__name__}.",
+                        )
+                        st.error(f"Could not decrypt or verify the selected .enc file: {exc}")
 
 
 def _render_google_drive_backup_settings(db_path, username):
