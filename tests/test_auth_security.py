@@ -87,3 +87,19 @@ def test_missing_encryption_key_fails_closed(monkeypatch):
     monkeypatch.delenv('AUTH_ENCRYPTION_KEY', raising=False)
     with pytest.raises(RuntimeError, match='AUTH_ENCRYPTION_KEY'):
         auth_security._fernet()
+
+def test_authenticator_accepts_the_next_time_step_after_setup(monkeypatch, security_env):
+    db_path, _ = security_env
+    secret = auth_security.new_totp_secret()
+    first_time = 1_700_000_000
+    monkeypatch.setattr(auth_security.time, "time", lambda: first_time)
+    first_code = pyotp.TOTP(secret).at(first_time)
+    assert auth_security.enable_totp(db_path, "alice", secret, first_code)
+
+    # The setup code is consumed. A fresh code in the following 30-second
+    # window must be accepted for a sensitive action such as code generation.
+    next_time = first_time + 30
+    monkeypatch.setattr(auth_security.time, "time", lambda: next_time)
+    next_code = pyotp.TOTP(secret).at(next_time)
+    assert auth_security.verify_totp_detailed(db_path, "alice", next_code) == "valid"
+    assert auth_security.verify_totp_detailed(db_path, "alice", next_code) == "already_used"
