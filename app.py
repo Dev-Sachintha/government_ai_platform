@@ -1261,25 +1261,34 @@ def _render_staff_recovery_management(db_path, username):
         )
         st.warning("Enter your current 6-digit Authenticator app code to confirm your identity before generating new codes.")
         with st.form("regenerate_staff_recovery_codes_form"):
-            current_totp = st.text_input("Current 6-digit authenticator code", max_chars=6, placeholder="000000")
+            current_totp = st.text_input("Current 6-digit authenticator code", max_chars=6, placeholder="000000", type="password", help="Use a fresh code that has not already been used in this 30-second time window.")
             regenerate = st.form_submit_button("Generate 10 Recovery Codes", type="primary")
         if regenerate:
-            if len(current_totp.strip()) == 6 and current_totp.strip().isdigit() and auth_security.verify_totp(db_path, username, current_totp.strip()):
-                codes = auth_security.generate_recovery_codes(db_path, username)
-                st.session_state["staff_recovery_codes_once"] = codes
-                try:
-                    verified_count = auth_security.sync_recovery_codes_to_drive(db_path, username)
-                    if verified_count:
-                        st.success("Verified: 10 Recovery Codes Securely Backed Up")
-                    else:
-                        st.warning("The encrypted local backup is valid, but Google Drive is not connected. Drive backup was not verified.")
-                except Exception as exc:
-                    st.warning(f"Codes were generated, but Google Drive backup failed: {exc}")
-                log_event(db_path, username, "STAFF_RECOVERY_CODES_REGENERATED", "10 one-time recovery codes generated after TOTP verification.")
-                save_now()
-                st.rerun()
+            code = current_totp.strip()
+            if len(code) != 6 or not code.isdigit():
+                st.error("Enter all 6 digits from your Authenticator app.")
             else:
-                st.error("Invalid or expired authenticator code. Backup codes were not changed.")
+                # Keep replay protection, but distinguish a previously consumed
+                # time-step from a genuinely invalid/expired authenticator code.
+                totp_status = auth_security.verify_totp_detailed(db_path, username, code)
+                if totp_status == "valid":
+                    codes = auth_security.generate_recovery_codes(db_path, username)
+                    st.session_state["staff_recovery_codes_once"] = codes
+                    try:
+                        verified_count = auth_security.sync_recovery_codes_to_drive(db_path, username)
+                        if verified_count:
+                            st.success("Verified: 10 Recovery Codes Securely Backed Up")
+                        else:
+                            st.warning("The encrypted local backup is valid, but Google Drive is not connected. Drive backup was not verified.")
+                    except Exception as exc:
+                        st.warning(f"Codes were generated, but Google Drive backup failed: {exc}")
+                    log_event(db_path, username, "STAFF_RECOVERY_CODES_REGENERATED", "10 one-time recovery codes generated after TOTP verification.")
+                    save_now()
+                    st.rerun()
+                elif totp_status == "already_used":
+                    st.error("This Authenticator code has already been used. Wait until the app displays the next 6-digit code, then submit that new code once.")
+                else:
+                    st.error("Authenticator code is invalid or expired. Check that the correct Government AI Platform entry is selected and your phone's date/time is set automatically. Backup codes were not changed.")
 
 
 
