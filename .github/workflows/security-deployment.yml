@@ -33,11 +33,16 @@ jobs:
     name: Streamlit deployment verification
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    if: ${{ secrets.STREAMLIT_APP_URL != '' }}
+    env:
+      STREAMLIT_APP_URL: ${{ secrets.STREAMLIT_APP_URL }}
     steps:
+      - name: Skip deployment check when URL secret is not configured
+        if: ${{ env.STREAMLIT_APP_URL == '' }}
+        run: echo 'Set the STREAMLIT_APP_URL repository secret to enable the live deployment smoke test.'
       - name: Check deployed Streamlit app
+        if: ${{ env.STREAMLIT_APP_URL != '' }}
         env:
-          APP_URL: ${{ secrets.STREAMLIT_APP_URL }}
+          APP_URL: ${{ env.STREAMLIT_APP_URL }}
         run: |
           python - <<'PY'
           import os, sys, time, urllib.request
