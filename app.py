@@ -1726,7 +1726,6 @@ def _render_google_drive_backup_settings(db_path, username):
         auth_code = query.get("code")
         auth_error = query.get("error")
         returned_state = query.get("state")
-        expected_state = st.session_state.get("google_drive_oauth_state")
         if auth_error:
             st.error("Google Drive authorization was not completed. Please try again.")
             st.session_state.pop("google_drive_oauth_state", None)
@@ -1734,7 +1733,7 @@ def _render_google_drive_backup_settings(db_path, username):
         elif auth_code:
             try:
                 owner_email = auth_security.google_drive_oauth_complete(
-                    db_path, auth_code, returned_state, expected_state
+                    db_path, auth_code, returned_state
                 )
                 st.session_state.pop("google_drive_oauth_state", None)
                 st.query_params.clear()
@@ -1752,8 +1751,7 @@ def _render_google_drive_backup_settings(db_path, username):
             st.info("Connect the platform backup-owner Gmail account once. Other platform users will not be asked to sign in to Google.")
             if st.button("🔗 Connect platform Gmail to Google Drive", type="primary", key="platform_drive_oauth_connect"):
                 try:
-                    url, state = auth_security.google_drive_oauth_authorization_url()
-                    st.session_state["google_drive_oauth_state"] = state
+                    url, _state = auth_security.google_drive_oauth_authorization_url(db_path)
                     st.link_button("Continue to Google authorization", url, use_container_width=True)
                 except Exception as exc:
                     st.error(f"Could not start Google authorization: {exc}")
