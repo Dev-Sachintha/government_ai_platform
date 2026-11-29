@@ -1266,6 +1266,7 @@ def _show_2fa_setup_tour(username):
 def _render_passkey_settings(db_path: str, username: str) -> None:
     st.subheader("🔑 Passkey / Face ID")
     st.caption("Register a device passkey. Depending on your device, the browser can use Apple Face ID, Android fingerprint/face unlock, Windows Hello or a device PIN. Your biometric data stays with your device.")
+    st.info("For phone/tablet QR registration, use the phone’s built-in passkey provider (Google Password Manager on Android or iCloud Passwords on iPhone). Do not scan this QR inside Microsoft Authenticator: its OTP accounts are not the same as website passkeys. Scan using the phone camera/system passkey prompt.")
     try:
         count = auth_security.passkey_count(db_path, username)
         auth_security._passkey_config()
