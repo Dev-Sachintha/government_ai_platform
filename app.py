@@ -966,6 +966,20 @@ def _render_security_onboarding(db_path, username):
         st.markdown(("🟢 **✔** " if status[key] else "🔴 **●** ")+label)
     st.caption("Green ✔ = saved and verified. Red ● = incomplete or not verified.")
     st.divider()
+
+    # The mandatory gate runs before the normal sidebar is rendered. Therefore
+    # the platform Admin must be able to connect the platform-owned Google Drive
+    # from this screen; otherwise onboarding deadlocks with "owner has not connected".
+    current_role = st.session_state.get("role", "user")
+    if current_role == "admin":
+        _render_google_drive_backup_settings(db_path, username)
+    elif not auth_security.google_drive_oauth_connected(db_path):
+        st.warning(
+            "Google Drive backup is not connected by the Platform Admin yet. "
+            "Please ask the Platform Admin to complete the one-time Google Drive connection. "
+            "Your account setup will remain locked until the encrypted backup can be verified."
+        )
+
     _show_staff_recovery_codes()
     _render_staff_recovery_management(db_path,username)
     _render_staff_recovery_email_setup(db_path,username)
