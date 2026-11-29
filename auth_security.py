@@ -328,154 +328,123 @@ def generate_recovery_codes(db_path, username, count=10):
     return codes
 
 
-def _google_drive_oauth_config():
-    raw = _setting("GOOGLE_DRIVE_OAUTH_CLIENT_JSON").strip()
+
+
+def _google_drive_service_account_config():
+    """Load the platform-owned Google service account and backup folder settings."""
+    raw = _setting("GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON").strip()
+    folder_id = _setting("GOOGLE_DRIVE_BACKUP_FOLDER_ID").strip()
     if not raw:
-        raise RuntimeError("Google Drive OAuth is not configured. Add GOOGLE_DRIVE_OAUTH_CLIENT_JSON to Streamlit Secrets.")
+        raise RuntimeError(
+            "Google Drive Service Account is not configured. Add "
+            "GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON to Streamlit Secrets."
+        )
+    if not folder_id:
+        raise RuntimeError(
+            "Set GOOGLE_DRIVE_BACKUP_FOLDER_ID to the folder ID in the platform Shared Drive."
+        )
     try:
-        config = json.loads(raw)
-        section = config.get("web") or config.get("installed")
-        if not section or not section.get("client_id") or not section.get("client_secret"):
-            raise ValueError("OAuth client JSON must contain client_id and client_secret.")
-        return config
+        info = json.loads(raw)
+        required = ("client_email", "private_key", "token_uri")
+        if info.get("type") != "service_account" or not all(info.get(k) for k in required):
+            raise ValueError("Not a complete service-account key.")
+        return info, folder_id
     except Exception as exc:
-        raise RuntimeError("GOOGLE_DRIVE_OAUTH_CLIENT_JSON is not valid Google OAuth client JSON.") from exc
+        raise RuntimeError(
+            "GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON is not a valid Google service-account key."
+        ) from exc
 
 
-def _google_drive_redirect_uri():
-    value = _setting("GOOGLE_DRIVE_OAUTH_REDIRECT_URI").strip()
-    if not value:
-        raise RuntimeError("Set GOOGLE_DRIVE_OAUTH_REDIRECT_URI to your Streamlit app URL.")
-    return value.rstrip("/")
-
-
-def ensure_google_drive_oauth_table(db_path):
-    with sqlite3.connect(db_path) as conn:
-        # Per-account OAuth grants: each staff/user account connects its own Drive.
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS google_drive_oauth_tokens_per_user (
-                username TEXT PRIMARY KEY COLLATE NOCASE,
-                refresh_token_enc BLOB NOT NULL,
-                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-            )
-        """)
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS google_drive_oauth_pending (
-                state_hash TEXT PRIMARY KEY,
-                username TEXT NOT NULL COLLATE NOCASE,
-                code_verifier_enc TEXT NOT NULL DEFAULT '',
-                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-            )
-        """)
-        # One-time migration: retain the old global grant for its recorded owner only.
-        legacy_exists = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='google_drive_oauth_tokens'"
-        ).fetchone()
-        if legacy_exists:
-            legacy_columns = {row[1] for row in conn.execute("PRAGMA table_info(google_drive_oauth_tokens)")}
-            if {"refresh_token_enc", "connected_by"}.issubset(legacy_columns):
-                conn.execute("""
-                    INSERT OR IGNORE INTO google_drive_oauth_tokens_per_user(username, refresh_token_enc)
-                    SELECT connected_by, refresh_token_enc
-                    FROM google_drive_oauth_tokens
-                    WHERE id=1 AND trim(connected_by)<>''
-                """)
-        columns = {row[1] for row in conn.execute("PRAGMA table_info(google_drive_oauth_pending)")}
-        if "code_verifier_enc" not in columns:
-            conn.execute(
-                "ALTER TABLE google_drive_oauth_pending ADD COLUMN code_verifier_enc TEXT NOT NULL DEFAULT ''"
-            )
-
-
-def google_drive_oauth_authorization_url(db_path, username):
-    """Create a one-use OAuth authorization URL and keep its CSRF state in session."""
-    from google_auth_oauthlib.flow import Flow
-    # Keep the PKCE verifier across Streamlit reruns and the Google redirect.
-    # It is encrypted at rest because the OAuth code exchange requires this secret.
-    code_verifier = secrets.token_urlsafe(64)
-    flow = Flow.from_client_config(
-        _google_drive_oauth_config(),
-        scopes=["https://www.googleapis.com/auth/drive.file"],
-        code_verifier=code_verifier,
-    )
-    flow.redirect_uri = _google_drive_redirect_uri()
-    url, state = flow.authorization_url(
-        access_type="offline",
-        include_granted_scopes="true",
-        prompt="consent",
-    )
-    ensure_google_drive_oauth_table(db_path)
-    state_hash = hashlib.sha256(state.encode("utf-8")).hexdigest()
-    verifier_enc = _fernet().encrypt(code_verifier.encode("utf-8")).decode("ascii")
-    with sqlite3.connect(db_path) as conn:
-        conn.execute("DELETE FROM google_drive_oauth_pending WHERE created_at < datetime('now', '-15 minutes')")
-        conn.execute(
-            """INSERT INTO google_drive_oauth_pending(state_hash, username, code_verifier_enc)
-               VALUES (?, ?, ?)""",
-            (state_hash, str(username), verifier_enc),
-        )
-    return url
-
-
-def complete_google_drive_oauth(db_path, code, state, username):
-    """Validate OAuth state, exchange the code, and encrypt the refresh token at rest."""
-    from google_auth_oauthlib.flow import Flow
-    if not code or not state:
-        raise RuntimeError("Google did not return the required authorization code and state.")
-    ensure_google_drive_oauth_table(db_path)
-    state_hash = hashlib.sha256(str(state).encode("utf-8")).hexdigest()
-    with sqlite3.connect(db_path) as conn:
-        pending = conn.execute(
-            """SELECT username, code_verifier_enc FROM google_drive_oauth_pending
-               WHERE state_hash=? AND created_at >= datetime('now', '-15 minutes')""",
-            (state_hash,),
-        ).fetchone()
-    if not pending:
-        raise RuntimeError("Google authorization state expired or was not recognized. Please connect again.")
-    if str(pending[0]).casefold() != str(username).casefold():
-        raise RuntimeError("Sign in with the same account that started Google Drive connection.")
-    if not pending[1]:
-        raise RuntimeError("The PKCE verifier was not saved. Start Google Drive connection again.")
+def google_drive_service_account_ready():
+    """Return whether the server-side Service Account configuration is present and valid."""
     try:
-        code_verifier = _fernet().decrypt(str(pending[1]).encode("ascii")).decode("utf-8")
-    except (InvalidToken, ValueError) as exc:
-        raise RuntimeError("The saved PKCE verifier could not be decrypted. Start Google Drive connection again.") from exc
-    flow = Flow.from_client_config(
-        _google_drive_oauth_config(),
-        scopes=["https://www.googleapis.com/auth/drive.file"],
-        state=str(state),
-        code_verifier=code_verifier,
+        _google_drive_service_account_config()
+        return True
+    except RuntimeError:
+        return False
+
+
+def _google_drive_service():
+    """Build a server-side Drive client; end users never authorize Google."""
+    from google.oauth2 import service_account
+    from googleapiclient.discovery import build
+
+    info, folder_id = _google_drive_service_account_config()
+    credentials = service_account.Credentials.from_service_account_info(
+        info,
+        scopes=["https://www.googleapis.com/auth/drive"],
     )
-    flow.redirect_uri = _google_drive_redirect_uri()
-    flow.fetch_token(code=code)
-    refresh_token = flow.credentials.refresh_token
-    if not refresh_token:
-        raise RuntimeError("Google did not return a refresh token. Reconnect and approve access again.")
-    encrypted = _fernet().encrypt(refresh_token.encode("utf-8"))
-    ensure_google_drive_oauth_table(db_path)
-    with sqlite3.connect(db_path) as conn:
-        conn.execute(
-            """INSERT INTO google_drive_oauth_tokens_per_user(username, refresh_token_enc)
-               VALUES (?, ?)
-               ON CONFLICT(username) DO UPDATE SET
-                 refresh_token_enc=excluded.refresh_token_enc,
-                 updated_at=CURRENT_TIMESTAMP""",
-            (str(username), encrypted),
-        )
-    with sqlite3.connect(db_path) as conn:
-        conn.execute("DELETE FROM google_drive_oauth_pending WHERE state_hash=?", (state_hash,))
-    return True
+    drive = build("drive", "v3", credentials=credentials, cache_discovery=False)
+    return drive, folder_id
+
+
+def _drive_backup_filename(username):
+    """Opaque per-account name; usernames are never exposed in Drive filenames."""
+    return hashlib.sha256(
+        ("govai-recovery-backup:" + str(username).casefold()).encode("utf-8")
+    ).hexdigest() + ".enc"
+
+
+def _find_drive_backup(drive, folder_id, username):
+    name = _drive_backup_filename(username)
+    escaped_name = name.replace("\\\\", "\\\\\\\\").replace("'", "\\\\'")
+    escaped_folder = str(folder_id).replace("\\\\", "\\\\\\\\").replace("'", "\\\\'")
+    response = drive.files().list(
+        q=f"name='{escaped_name}' and '{escaped_folder}' in parents and trashed=false",
+        fields="files(id,name)",
+        pageSize=3,
+        supportsAllDrives=True,
+        includeItemsFromAllDrives=True,
+    ).execute()
+    return response.get("files", [])
+
+
+def _download_drive_backup(drive, file_id):
+    from googleapiclient.http import MediaIoBaseDownload
+
+    output = io.BytesIO()
+    downloader = MediaIoBaseDownload(
+        output, drive.files().get_media(fileId=file_id, supportsAllDrives=True)
+    )
+    done = False
+    while not done:
+        _, done = downloader.next_chunk()
+    return output.getvalue()
+
+
+def _upload_drive_backup(drive, folder_id, username, encrypted_blob):
+    from googleapiclient.http import MediaIoBaseUpload
+
+    found = _find_drive_backup(drive, folder_id, username)
+    if len(found) > 1:
+        raise RuntimeError("Multiple encrypted backups exist for this account in the backup folder.")
+    media = MediaIoBaseUpload(
+        io.BytesIO(bytes(encrypted_blob)),
+        mimetype="application/octet-stream",
+        resumable=False,
+    )
+    if found:
+        file_id = found[0]["id"]
+        drive.files().update(
+            fileId=file_id,
+            media_body=media,
+            supportsAllDrives=True,
+        ).execute()
+    else:
+        created = drive.files().create(
+            body={"name": _drive_backup_filename(username), "parents": [folder_id]},
+            media_body=media,
+            fields="id",
+            supportsAllDrives=True,
+        ).execute()
+        file_id = created["id"]
+    return file_id
 
 
 def google_drive_oauth_connected(db_path, username):
-    """Return whether this account has connected its own Google Drive."""
-    ensure_google_drive_oauth_table(db_path)
-    with sqlite3.connect(db_path) as conn:
-        row = conn.execute(
-            "SELECT 1 FROM google_drive_oauth_tokens_per_user WHERE username=? COLLATE NOCASE",
-            (str(username),),
-        ).fetchone()
-    return bool(row)
+    """Backward-compatible name: connection is now platform-wide, not per-user OAuth."""
+    return google_drive_service_account_ready()
+
 
 
 def _decrypt_and_validate_recovery_backup(encrypted_blob, expected_count=10):
@@ -511,8 +480,7 @@ def verify_local_recovery_backup(db_path, username):
 
 
 def sync_recovery_codes_to_drive(db_path, username):
-    """Upload the encrypted backup, download it again, and verify every remaining code."""
-    # Each user's backup lives in their own Drive root; no shared folder ID needed.
+    """Upload this user's encrypted backup to the platform Shared Drive and verify read-back."""
     ensure_encrypted_recovery_backup_table(db_path)
     with sqlite3.connect(db_path) as conn:
         row = conn.execute(
@@ -521,141 +489,43 @@ def sync_recovery_codes_to_drive(db_path, username):
         ).fetchone()
     if not row:
         return False
-
-    # Validate locally before sending anything to Drive. Plaintext is never uploaded.
     local_codes = _decrypt_and_validate_recovery_backup(row[0], expected_count=None)
-
-    ensure_google_drive_oauth_table(db_path)
-    with sqlite3.connect(db_path) as conn:
-        token_row = conn.execute(
-            "SELECT refresh_token_enc FROM google_drive_oauth_tokens_per_user WHERE username=? COLLATE NOCASE",
-            (str(username),),
-        ).fetchone()
-    if not token_row:
-        return False
     try:
-        from google.oauth2.credentials import Credentials
-        from google.auth.transport.requests import Request
-        from googleapiclient.discovery import build
-        from googleapiclient.http import MediaIoBaseUpload, MediaIoBaseDownload
-
-        refresh_token = _fernet().decrypt(bytes(token_row[0])).decode("utf-8")
-        config = _google_drive_oauth_config()
-        section = config.get("web") or config.get("installed")
-        credentials = Credentials(
-            token=None,
-            refresh_token=refresh_token,
-            token_uri="https://oauth2.googleapis.com/token",
-            client_id=section["client_id"],
-            client_secret=section["client_secret"],
-            scopes=["https://www.googleapis.com/auth/drive.file"],
-        )
-        credentials.refresh(Request())
-        drive = build("drive", "v3", credentials=credentials, cache_discovery=False)
-        opaque_name = hashlib.sha256(
-            ("govai-recovery-backup:" + str(username).casefold()).encode("utf-8")
-        ).hexdigest() + ".enc"
-        query = f"name='{opaque_name}' and trashed=false"
-        found = drive.files().list(
-            q=query, fields="files(id,name)", pageSize=5
-        ).execute().get("files", [])
-        media = MediaIoBaseUpload(
-            io.BytesIO(bytes(row[0])), mimetype="application/octet-stream",
-            resumable=False
-        )
-        if found:
-            file_id = found[0]["id"]
-            drive.files().update(fileId=file_id, media_body=media).execute()
-        else:
-            created = drive.files().create(
-                body={"name": opaque_name},
-                media_body=media, fields="id"
-            ).execute()
-            file_id = created["id"]
-
-        # Read back the exact Drive object and verify its encrypted payload.
-        request = drive.files().get_media(fileId=file_id)
-        downloaded = io.BytesIO()
-        downloader = MediaIoBaseDownload(downloaded, request)
-        done = False
-        while not done:
-            _, done = downloader.next_chunk()
-        remote_codes = _decrypt_and_validate_recovery_backup(
-            downloaded.getvalue(), expected_count=None
-        )
+        drive, folder_id = _google_drive_service()
+        file_id = _upload_drive_backup(drive, folder_id, username, row[0])
+        remote_blob = _download_drive_backup(drive, file_id)
+        remote_codes = _decrypt_and_validate_recovery_backup(remote_blob, expected_count=None)
         if set(remote_codes) != set(local_codes):
             raise ValueError("The uploaded Drive backup does not match the local recovery-code set.")
         return True
     except Exception as exc:
-        logging.warning("Encrypted recovery-code Google Drive upload/verification failed: %s", exc)
+        logging.warning("Encrypted Service Account Drive backup failed: %s", type(exc).__name__)
         raise RuntimeError(
-            f"Google Drive backup upload or verification failed ({type(exc).__name__})."
+            f"Google Drive backup upload or verification failed ({type(exc).__name__}). "
+            "Check the Shared Drive membership and folder permissions."
         ) from exc
 
 
-
-
 def read_drive_recovery_backup(db_path, username):
-    """Download and decrypt this account's own encrypted recovery backup from Google Drive.
+    """Download and decrypt the account's encrypted backup from the platform Shared Drive.
 
     Returns validated recovery codes to the trusted server-side caller only.
     The caller must enforce fresh administrator re-authentication before revealing them.
     """
-    ensure_google_drive_oauth_table(db_path)
-    with sqlite3.connect(db_path) as conn:
-        token_row = conn.execute(
-            "SELECT refresh_token_enc FROM google_drive_oauth_tokens_per_user WHERE username=? COLLATE NOCASE",
-            (str(username),),
-        ).fetchone()
-    if not token_row:
-        raise RuntimeError("Connect your own Google Drive from the account sidebar first.")
-
     try:
-        from google.oauth2.credentials import Credentials
-        from google.auth.transport.requests import Request
-        from googleapiclient.discovery import build
-        from googleapiclient.http import MediaIoBaseDownload
-
-        refresh_token = _fernet().decrypt(bytes(token_row[0])).decode("utf-8")
-        config = _google_drive_oauth_config()
-        section = config.get("web") or config.get("installed")
-        credentials = Credentials(
-            token=None,
-            refresh_token=refresh_token,
-            token_uri="https://oauth2.googleapis.com/token",
-            client_id=section["client_id"],
-            client_secret=section["client_secret"],
-            scopes=["https://www.googleapis.com/auth/drive.file"],
-        )
-        credentials.refresh(Request())
-        drive = build("drive", "v3", credentials=credentials, cache_discovery=False)
-        opaque_name = hashlib.sha256(
-            ("govai-recovery-backup:" + str(username).casefold()).encode("utf-8")
-        ).hexdigest() + ".enc"
-        found = drive.files().list(
-            q=f"name='{opaque_name}' and trashed=false",
-            fields="files(id)",
-            pageSize=2,
-        ).execute().get("files", [])
+        drive, folder_id = _google_drive_service()
+        found = _find_drive_backup(drive, folder_id, username)
+        if not found:
+            raise RuntimeError("No encrypted recovery backup was found for this account.")
         if len(found) != 1:
-            if not found:
-                raise RuntimeError("No encrypted recovery backup was found in this account's Google Drive.")
-            raise RuntimeError("Multiple matching encrypted recovery backups were found. Contact the platform administrator.")
-        output = io.BytesIO()
-        downloader = MediaIoBaseDownload(
-            output, drive.files().get_media(fileId=found[0]["id"])
-        )
-        done = False
-        while not done:
-            _, done = downloader.next_chunk()
-        return _decrypt_and_validate_recovery_backup(
-            output.getvalue(), expected_count=None
-        )
+            raise RuntimeError("Multiple matching encrypted backups were found. Contact the platform administrator.")
+        encrypted_blob = _download_drive_backup(drive, found[0]["id"])
+        return _decrypt_and_validate_recovery_backup(encrypted_blob, expected_count=None)
     except RuntimeError:
         raise
     except Exception as exc:
         logging.warning(
-            "Encrypted recovery backup download/decryption failed for account %s: %s",
+            "Encrypted Shared Drive backup download/decryption failed for account %s: %s",
             str(username)[:80], type(exc).__name__,
         )
         raise RuntimeError(
@@ -668,67 +538,32 @@ def _consume_drive_backup_code_locked(db_path, username, code):
     value = str(code).strip()
     if re.fullmatch(r"\d{8}", value) is None:
         return False
-    ensure_google_drive_oauth_table(db_path)
-    with sqlite3.connect(db_path) as conn:
-        token_row = conn.execute(
-            "SELECT refresh_token_enc FROM google_drive_oauth_tokens_per_user WHERE username=? COLLATE NOCASE",
-            (str(username),),
-        ).fetchone()
-    if not token_row:
-        raise RuntimeError("Connect your own Google Drive from the account sidebar before using Drive recovery.")
-
     try:
-        from google.oauth2.credentials import Credentials
-        from google.auth.transport.requests import Request
-        from googleapiclient.discovery import build
-        from googleapiclient.http import MediaIoBaseDownload, MediaIoBaseUpload
-
-        refresh_token = _fernet().decrypt(bytes(token_row[0])).decode("utf-8")
-        config = _google_drive_oauth_config()
-        section = config.get("web") or config.get("installed")
-        credentials = Credentials(
-            token=None, refresh_token=refresh_token,
-            token_uri="https://oauth2.googleapis.com/token",
-            client_id=section["client_id"], client_secret=section["client_secret"],
-            scopes=["https://www.googleapis.com/auth/drive.file"],
-        )
-        credentials.refresh(Request())
-        drive = build("drive", "v3", credentials=credentials, cache_discovery=False)
-        opaque_name = hashlib.sha256(
-            ("govai-recovery-backup:" + str(username).casefold()).encode("utf-8")
-        ).hexdigest() + ".enc"
-        found = drive.files().list(
-            q=f"name='{opaque_name}' and trashed=false",
-            fields="files(id)", pageSize=2,
-        ).execute().get("files", [])
-        if len(found) != 1:
-            if not found:
-                return False
-            raise RuntimeError("Multiple matching encrypted recovery backups exist in Google Drive.")
+        drive, folder_id = _google_drive_service()
+        found = _find_drive_backup(drive, folder_id, username)
+        if not found:
+            return False
+        if len(found) > 1:
+            raise RuntimeError("Multiple encrypted backups exist for this account in the Shared Drive.")
         file_id = found[0]["id"]
-        output = io.BytesIO()
-        downloader = MediaIoBaseDownload(output, drive.files().get_media(fileId=file_id))
-        done = False
-        while not done:
-            _, done = downloader.next_chunk()
-        codes = _decrypt_and_validate_recovery_backup(output.getvalue(), expected_count=None)
+        encrypted_blob = _download_drive_backup(drive, file_id)
+        codes = _decrypt_and_validate_recovery_backup(encrypted_blob, expected_count=None)
         if not any(secrets.compare_digest(item, value) for item in codes):
             return False
         remaining = [item for item in codes if not secrets.compare_digest(item, value)]
         encrypted_remaining = _fernet().encrypt(json.dumps(remaining).encode("utf-8"))
+        from googleapiclient.http import MediaIoBaseUpload
         media = MediaIoBaseUpload(
             io.BytesIO(encrypted_remaining), mimetype="application/octet-stream", resumable=False
         )
-        drive.files().update(fileId=file_id, media_body=media).execute()
-        check = io.BytesIO()
-        check_dl = MediaIoBaseDownload(check, drive.files().get_media(fileId=file_id))
-        done = False
-        while not done:
-            _, done = check_dl.next_chunk()
-        if _decrypt_and_validate_recovery_backup(check.getvalue(), expected_count=None) != remaining:
+        drive.files().update(fileId=file_id, media_body=media, supportsAllDrives=True).execute()
+        check = _download_drive_backup(drive, file_id)
+        if _decrypt_and_validate_recovery_backup(check, expected_count=None) != remaining:
             raise RuntimeError("Google Drive recovery backup read-back verification failed.")
+    except RuntimeError:
+        raise
     except Exception as exc:
-        logging.warning("Encrypted Google Drive recovery-code update failed: %s", exc)
+        logging.warning("Encrypted Shared Drive recovery-code update failed: %s", type(exc).__name__)
         raise RuntimeError(
             f"Google Drive recovery backup could not be updated and verified ({type(exc).__name__})."
         ) from exc
@@ -758,234 +593,3 @@ def _consume_drive_backup_code_locked(db_path, username, code):
         )
         conn.commit()
     return True
-
-
-def consume_drive_backup_code(db_path, username, code):
-    """Serialize remote read-modify-write cycles to prevent concurrent code resurrection."""
-    with _drive_recovery_lock:
-        return _consume_drive_backup_code_locked(db_path, username, code)
-
-
-def identify_recovery_code(db_path, code):
-    ensure_recovery_table(db_path)
-    with sqlite3.connect(db_path) as conn:
-        row = conn.execute(
-            """SELECT r.username, u.role FROM staff_recovery_codes r
-               JOIN app_users u ON u.username = r.username COLLATE NOCASE
-               WHERE r.code_hash=? AND r.used_at IS NULL AND u.active=1
-                 AND u.role IN ('admin','analyst') LIMIT 1""",
-            (_recovery_code_hash(code),),
-        ).fetchone()
-    return (row[0], row[1]) if row else (None, None)
-
-
-def consume_recovery_code_and_update(db_path, code, new_username, password_hash, password_salt):
-    """Atomically consume a valid recovery code and update the same active staff account."""
-    ensure_recovery_table(db_path)
-    digest = _recovery_code_hash(code)
-    with sqlite3.connect(db_path, timeout=10) as conn:
-        conn.execute("BEGIN IMMEDIATE")
-        row = conn.execute(
-            """SELECT r.id, r.username FROM staff_recovery_codes r
-               JOIN app_users u ON u.username = r.username COLLATE NOCASE
-               WHERE r.code_hash=? AND r.used_at IS NULL AND u.active=1
-                 AND u.role IN ('admin','analyst') LIMIT 1""",
-            (digest,),
-        ).fetchone()
-        if not row:
-            conn.rollback()
-            return False, "Recovery code is invalid or has already been used."
-        old_username = row[1]
-        try:
-            conn.execute(
-                "UPDATE app_users SET username=?, password_hash=?, password_salt=? WHERE username=? COLLATE NOCASE AND active=1 AND role IN ('admin','analyst')",
-                (new_username, password_hash, password_salt, old_username),
-            )
-            if conn.total_changes < 1:
-                conn.rollback()
-                return False, "The staff account could not be updated."
-            conn.execute("UPDATE staff_security SET username=?, updated_at=CURRENT_TIMESTAMP WHERE username=? COLLATE NOCASE", (new_username, old_username))
-            conn.execute("UPDATE staff_recovery_codes SET used_at=CURRENT_TIMESTAMP WHERE id=?", (row[0],))
-            conn.execute("DELETE FROM staff_recovery_codes WHERE username=? COLLATE NOCASE AND id<>?", (old_username, row[0]))
-            conn.commit()
-            return True, old_username
-        except sqlite3.IntegrityError:
-            conn.rollback()
-            return False, "That username is already taken."
-
-
-def is_recovery_email_available(db_path, email, username=None):
-    """Return True when no other account owns this verified recovery email."""
-    ensure_security_table(db_path)
-    normalized = str(email).strip().lower()
-    if not normalized:
-        return False
-    with sqlite3.connect(db_path) as conn:
-        query = """SELECT 1 FROM staff_security
-                   WHERE lower(trim(recovery_email))=?
-                     AND recovery_email_verified=1
-                     AND trim(recovery_email)<>''"""
-        params = [normalized]
-        if username:
-            query += " AND username<>? COLLATE NOCASE"
-            params.append(username)
-        return conn.execute(query + " LIMIT 1", params).fetchone() is None
-
-
-def set_recovery_email(db_path, username, email):
-    """Save a verified recovery email only if it is unique across accounts."""
-    ensure_security_table(db_path)
-    normalized = str(email).strip().lower()
-    if not normalized or not is_recovery_email_available(db_path, normalized, username):
-        return False
-    try:
-        with sqlite3.connect(db_path, timeout=10) as conn:
-            cursor = conn.execute(
-                """UPDATE staff_security
-                   SET recovery_email=?, recovery_email_verified=1,
-                       updated_at=CURRENT_TIMESTAMP
-                   WHERE username=? COLLATE NOCASE AND enabled=1""",
-                (normalized, username),
-            )
-            return cursor.rowcount == 1
-    except sqlite3.IntegrityError:
-        return False
-
-
-def get_staff_by_recovery_email(db_path, email):
-    ensure_security_table(db_path)
-    with sqlite3.connect(db_path) as conn:
-        row = conn.execute(
-            """SELECT s.username, u.role FROM staff_security s
-               JOIN app_users u ON u.username=s.username COLLATE NOCASE
-               WHERE lower(s.recovery_email)=lower(?) AND s.recovery_email_verified=1
-                 AND s.enabled=1 AND u.active=1 AND u.role IN ('admin','analyst','user') LIMIT 1""",
-            (str(email).strip(),),
-        ).fetchone()
-    return (row[0], row[1]) if row else (None, None)
-
-
-def _send_configured_smtp_message(message):
-    """Send through Gmail-compatible implicit TLS (465) or STARTTLS (587)."""
-    host = _setting("SMTP_HOST").strip()
-    smtp_user = _setting("SMTP_USERNAME").strip()
-    smtp_password = _setting("SMTP_PASSWORD").strip()
-    sender = _setting("SMTP_FROM_EMAIL", smtp_user).strip()
-    missing = [
-        name for name, value in (
-            ("SMTP_HOST", host), ("SMTP_USERNAME", smtp_user),
-            ("SMTP_PASSWORD", smtp_password), ("SMTP_FROM_EMAIL", sender),
-        ) if not value
-    ]
-    if missing:
-        logging.getLogger(__name__).error(
-            "SMTP delivery not configured; missing settings: %s", ", ".join(missing)
-        )
-        return False
-    try:
-        port = int(_setting("SMTP_PORT", "465") or "465")
-        context = ssl.create_default_context()
-        if port == 465:
-            with smtplib.SMTP_SSL(host, port, context=context, timeout=15) as server:
-                server.login(smtp_user, smtp_password)
-                server.send_message(message)
-        elif port == 587:
-            with smtplib.SMTP(host, port, timeout=15) as server:
-                server.ehlo()
-                server.starttls(context=context)
-                server.ehlo()
-                server.login(smtp_user, smtp_password)
-                server.send_message(message)
-        else:
-            logging.getLogger(__name__).error(
-                "SMTP delivery failed: unsupported SMTP port %s (use 465 or 587).", port
-            )
-            return False
-        return True
-    except (smtplib.SMTPException, OSError, ssl.SSLError, ValueError) as exc:
-        # Log only the exception class; never log credentials or message contents.
-        logging.getLogger(__name__).error(
-            "SMTP delivery failed (%s). Check host, port, Gmail App Password and sender settings.",
-            type(exc).__name__,
-        )
-        return False
-
-
-def send_recovery_email_code(email, code):
-    """Send a short-lived sign-in/enrollment verification code using configured SMTP."""
-    message = EmailMessage()
-    message["Subject"] = "Government AI Platform - verification code"
-    message["From"] = _setting("SMTP_FROM_EMAIL", _setting("SMTP_USERNAME")).strip()
-    message["To"] = str(email).strip()
-    message.set_content(
-        f"Your Government AI Platform verification code is: {code}\n\n"
-        "This code expires in 10 minutes. If you did not request it, ignore this email. "
-        "Never share this code with anyone."
-    )
-    return _send_configured_smtp_message(message)
-
-
-def send_smtp_test_email(email):
-    """Send a harmless SMTP diagnostic message to an admin-supplied address."""
-    message = EmailMessage()
-    message["Subject"] = "Government AI Platform - SMTP test"
-    message["From"] = _setting("SMTP_FROM_EMAIL", _setting("SMTP_USERNAME")).strip()
-    message["To"] = str(email).strip()
-    message.set_content(
-        "SMTP test successful. Your Government AI Platform email delivery settings are working."
-    )
-    return _send_configured_smtp_message(message)
-
-
-
-def consume_backup_code(db_path, username, code):
-    """Atomically consume one 8-digit code; returns True only once."""
-    ensure_recovery_table(db_path)
-    value = str(code).strip()
-    if len(value) != 8 or not value.isdigit():
-        return False
-    digest = _recovery_code_hash(value)
-    with sqlite3.connect(db_path, timeout=10) as conn:
-        conn.execute("BEGIN IMMEDIATE")
-        row = conn.execute(
-            "SELECT id FROM staff_recovery_codes WHERE username=? COLLATE NOCASE AND code_hash=? AND used_at IS NULL LIMIT 1",
-            (username, digest),
-        ).fetchone()
-        if not row:
-            conn.rollback()
-            return False
-        cursor = conn.execute(
-            "UPDATE staff_recovery_codes SET used_at=CURRENT_TIMESTAMP WHERE id=? AND used_at IS NULL",
-            (row[0],),
-        )
-        if cursor.rowcount != 1:
-            conn.rollback()
-            return False
-        conn.commit()
-
-    # Keep the encrypted Drive payload in sync so a consumed code is not
-    # reintroduced if the account's local database is later restored.
-    try:
-        ensure_encrypted_recovery_backup_table(db_path)
-        with sqlite3.connect(db_path) as conn:
-            backup_row = conn.execute(
-                "SELECT encrypted_codes FROM staff_recovery_code_backups WHERE username=? COLLATE NOCASE",
-                (username,),
-            ).fetchone()
-        if backup_row:
-            saved_codes = json.loads(
-                _fernet().decrypt(bytes(backup_row[0])).decode("utf-8")
-            )
-            remaining_codes = [item for item in saved_codes if item != value]
-            encrypted_remaining = _fernet().encrypt(
-                json.dumps(remaining_codes).encode("utf-8")
-            )
-            with sqlite3.connect(db_path) as conn:
-                conn.execute(
-                    "UPDATE staff_recovery_code_backups SET encrypted_codes=?, updated_at=CURRENT_TIMESTAMP WHERE username=? COLLATE NOCASE",
-                    (encrypted_remaining, username),
-                )
-    except Exception as exc:
-        logging.warning("Could not update local encrypted recovery-code backup after use: %s", type(exc).__name__)
-    return True
-
