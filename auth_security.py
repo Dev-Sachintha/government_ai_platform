@@ -720,7 +720,7 @@ def is_recovery_email_available(db_path, email, username=None):
             """SELECT 1 FROM staff_security
                WHERE lower(trim(recovery_email))=?
                  AND recovery_email_verified=1
-                 AND username<>? COLLATE NOCASE
+                 AND lower(username)<>lower(?)
                LIMIT 1""",
             (normalized, str(username or "")),
         ).fetchone()
@@ -731,7 +731,7 @@ def set_recovery_email(db_path, username, email):
     """Save a verified recovery email, enforcing uniqueness across accounts."""
     ensure_security_table(db_path)
     normalized = str(email or "").strip().lower()
-    if not normalized or re.fullmatch(r"[^@\\s]+@[^@\\s]+\\.[^@\\s]+", normalized) is None:
+    if not normalized or re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", normalized) is None:
         return False
     try:
         with sqlite3.connect(db_path, timeout=10) as conn:
@@ -830,7 +830,7 @@ def send_smtp_test_email(recipient):
 def consume_backup_code(db_path, username, code):
     """Atomically consume one unused local 8-digit recovery code."""
     value = str(code or "").strip()
-    if re.fullmatch(r"\\d{8}", value) is None:
+    if re.fullmatch(r"\d{8}", value) is None:
         return False
     ensure_recovery_table(db_path)
     code_hash = _recovery_code_hash(value)
