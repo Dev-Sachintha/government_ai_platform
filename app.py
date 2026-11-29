@@ -1679,50 +1679,32 @@ def _render_account_decrypt_recovery_backup(db_path, username):
 
 
 def _render_google_drive_backup_settings(db_path, username):
-    """Per-account Google Drive connection and encrypted recovery-code backup settings."""
+    """Show platform-managed Service Account backup; users do not connect personal Google accounts."""
     with st.expander("☁️ Google Drive Backup", expanded=False):
-        params = st.query_params
-        oauth_error = params.get("error")
-        oauth_code = params.get("code")
-        oauth_state = params.get("state")
-        if oauth_error:
-            st.error("Google Drive authorization was cancelled or denied.")
-            st.query_params.clear()
-        elif oauth_code:
+        if not auth_security.google_drive_service_account_ready():
+            st.error("Platform Google Drive Service Account is not configured.")
+            st.markdown(
+                "The administrator must configure GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON and "
+                "GOOGLE_DRIVE_BACKUP_FOLDER_ID in Streamlit Secrets, then grant the Service "
+                "Account access to the platform Shared Drive folder."
+            )
+            st.caption("Individual users do not need to sign in to Google or approve OAuth access.")
+            return
+        st.success("Platform Google Drive Service Account is configured.")
+        st.caption(
+            "Your recovery backup is encrypted and stored as a separate, opaque .enc file. "
+            "No personal Google account connection is required."
+        )
+        if st.button("Test / upload encrypted backup now", key="drive_service_account_test_upload"):
             try:
-                auth_security.complete_google_drive_oauth(
-                    db_path, str(oauth_code), str(oauth_state or ""), username
-                )
-                save_now()
-                st.query_params.clear()
-                st.success("Google Drive connected successfully.")
-                st.rerun()
+                if auth_security.sync_recovery_codes_to_drive(db_path, username):
+                    _set_security_onboarding_step(db_path, username, "drive_backup_done")
+                    save_now()
+                    st.success("Verified: encrypted backup uploaded, downloaded and decrypted successfully.")
+                else:
+                    st.info("No saved recovery-code backup was found for this account yet.")
             except Exception as exc:
-                st.error(f"Google Drive connection failed: {exc}")
-                st.query_params.clear()
-
-        connected = auth_security.google_drive_oauth_connected(db_path, username)
-        if connected:
-            st.success("Google account connected.")
-            if st.button("Test / upload encrypted backup now", key="drive_oauth_test_upload"):
-                try:
-                    if auth_security.sync_recovery_codes_to_drive(db_path, username):
-                        _set_security_onboarding_step(db_path,username,"drive_backup_done")
-                        save_now()
-                        st.success("Verified: encrypted backup uploaded, downloaded and verified")
-                    else:
-                        st.info("No saved recovery-code backup was found for this account yet.")
-                except Exception as exc:
-                    st.error(f"Drive backup failed: {exc}")
-        else:
-            st.info("Connect your personal Google account once. The app will then refresh encrypted backups after successful logins.")
-            if st.button("Connect Google Drive", type="primary", key="connect_google_drive_oauth"):
-                try:
-                    authorization_url = auth_security.google_drive_oauth_authorization_url(db_path, username)
-                    st.link_button("Continue to Google authorization", authorization_url, use_container_width=True)
-                    st.caption("Open the authorization link, choose your Gmail account, and approve the requested Drive file access.")
-                except Exception as exc:
-                    st.error(str(exc))
+                st.error(f"Drive backup failed: {exc}")
 
 def render_sidebar_controls(db_path, user_role):
     with st.sidebar:
