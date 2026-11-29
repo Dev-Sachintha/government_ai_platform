@@ -1030,9 +1030,19 @@ def passkey_registration_options(db_path, username):
     from webauthn import generate_registration_options
     from webauthn.helpers import options_to_json
     from webauthn.helpers.structs import (
-        AuthenticatorSelectionCriteria, ResidentKeyRequirement, UserVerificationRequirement,
+        AuthenticatorSelectionCriteria, PublicKeyCredentialDescriptor,
+        ResidentKeyRequirement, UserVerificationRequirement,
     )
     rp_id, _origin, rp_name = _passkey_config()
+    # Cross-device QR sign-in requires a discoverable (resident) credential.
+    # PREFERRED can silently create a non-discoverable credential on some
+    # authenticators, which then appears as "No passkeys available" on a phone.
+    ensure_passkey_tables(db_path)
+    with sqlite3.connect(db_path) as conn:
+        existing = conn.execute(
+            "SELECT credential_id FROM staff_passkeys WHERE username=? COLLATE NOCASE",
+            (username,),
+        ).fetchall()
     options = generate_registration_options(
         rp_id=rp_id,
         rp_name=rp_name,
@@ -1040,10 +1050,12 @@ def passkey_registration_options(db_path, username):
         user_name=str(username),
         user_display_name=str(username),
         authenticator_selection=AuthenticatorSelectionCriteria(
-            resident_key=ResidentKeyRequirement.PREFERRED,
+            resident_key=ResidentKeyRequirement.REQUIRED,
             user_verification=UserVerificationRequirement.REQUIRED,
         ),
-        exclude_credentials=[],
+        exclude_credentials=[
+            PublicKeyCredentialDescriptor(id=bytes(row[0])) for row in existing
+        ],
     )
     _passkey_save_challenge(db_path, username, __import__("base64").urlsafe_b64encode(options.challenge).decode("ascii").rstrip("="), "register")
     return options_to_json(options)
