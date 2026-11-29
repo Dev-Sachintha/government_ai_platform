@@ -103,3 +103,36 @@ def test_authenticator_accepts_the_next_time_step_after_setup(monkeypatch, secur
     next_code = pyotp.TOTP(secret).at(next_time)
     assert auth_security.verify_totp_detailed(db_path, "alice", next_code) == "valid"
     assert auth_security.verify_totp_detailed(db_path, "alice", next_code) == "already_used"
+
+
+def test_google_drive_oauth_config_requires_exact_registered_redirect(monkeypatch):
+    client = {
+        "web": {
+            "client_id": "example.apps.googleusercontent.com",
+            "client_secret": "not-a-real-secret",
+            "redirect_uris": ["https://example.streamlit.app"],
+        }
+    }
+    monkeypatch.setenv("GOOGLE_DRIVE_OAUTH_CLIENT_JSON", json.dumps(client))
+    monkeypatch.setenv("GOOGLE_DRIVE_OAUTH_REDIRECT_URI", "https://example.streamlit.app")
+    assert auth_security.google_drive_oauth_configured()
+    monkeypatch.setenv("GOOGLE_DRIVE_OAUTH_REDIRECT_URI", "https://wrong.streamlit.app")
+    assert not auth_security.google_drive_oauth_configured()
+
+
+def test_platform_drive_refresh_token_is_encrypted_at_rest(security_env):
+    db_path, key = security_env
+    auth_security._ensure_drive_oauth_table(db_path)
+    refresh_token = "sample-refresh-token-do-not-store-plaintext"
+    encrypted = Fernet(key.encode("ascii")).encrypt(refresh_token.encode("utf-8"))
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "INSERT INTO platform_drive_oauth(id,refresh_token_enc,owner_email) VALUES(1,?,?)",
+            (encrypted, "backup-owner@example.com"),
+        )
+        stored = conn.execute(
+            "SELECT refresh_token_enc FROM platform_drive_oauth WHERE id=1"
+        ).fetchone()[0]
+    assert refresh_token.encode("utf-8") not in bytes(stored)
+    assert Fernet(key.encode("ascii")).decrypt(bytes(stored)).decode("utf-8") == refresh_token
+    assert auth_security.google_drive_oauth_connected(db_path)
