@@ -1721,14 +1721,13 @@ def _render_google_drive_backup_settings(db_path, username):
             st.caption("Admin: add GOOGLE_DRIVE_OAUTH_CLIENT_JSON and GOOGLE_DRIVE_OAUTH_REDIRECT_URI to Streamlit Secrets.")
             return
 
-        # Process the OAuth redirect in this Streamlit session and validate CSRF state.
+        # Process the OAuth redirect and validate its short-lived CSRF state from SQLite, not session state.
         query = st.query_params
         auth_code = query.get("code")
         auth_error = query.get("error")
         returned_state = query.get("state")
         if auth_error:
             st.error("Google Drive authorization was not completed. Please try again.")
-            st.session_state.pop("google_drive_oauth_state", None)
             st.query_params.clear()
         elif auth_code:
             try:
@@ -1752,6 +1751,7 @@ def _render_google_drive_backup_settings(db_path, username):
             if st.button("🔗 Connect platform Gmail to Google Drive", type="primary", key="platform_drive_oauth_connect"):
                 try:
                     url, _state = auth_security.google_drive_oauth_authorization_url(db_path)
+                    save_now()  # Persist the pending OAuth state before leaving for Google.
                     st.link_button("Continue to Google authorization", url, use_container_width=True)
                 except Exception as exc:
                     st.error(f"Could not start Google authorization: {exc}")
