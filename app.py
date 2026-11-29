@@ -966,7 +966,6 @@ def _render_security_onboarding(db_path, username):
     _show_staff_recovery_codes()
     _render_staff_recovery_management(db_path,username)
     _render_staff_recovery_email_setup(db_path,username)
-    _render_google_drive_backup_settings(db_path,username)
     _render_account_decrypt_recovery_backup(db_path,username)
     status=_security_onboarding_status(db_path,username)
     if all(status[key] for key in ("codes","email","drive","decrypt")):
@@ -1764,6 +1763,7 @@ def render_sidebar_controls(db_path, user_role):
             st.success(f"User: **{username}** | Role: **{user_role.upper()}**")
 
             if user_role == "admin":
+                _render_google_drive_backup_settings(db_path, username)
                 with st.expander("📨 SMTP Email Delivery Test"):
                     st.caption("Send a test message to verify the configured SMTP connection. Never enter SMTP passwords here.")
                     test_email = st.text_input("Test recipient email", key="smtp_test_recipient").strip()
