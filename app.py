@@ -1734,14 +1734,12 @@ def _render_google_drive_backup_settings(db_path, username):
                 owner_email = auth_security.google_drive_oauth_complete(
                     db_path, auth_code, returned_state
                 )
-                st.session_state.pop("google_drive_oauth_state", None)
                 st.query_params.clear()
                 log_event(db_path, username, "PLATFORM_GOOGLE_DRIVE_CONNECTED", "Platform owner OAuth connection established.")
                 save_now()
                 st.success("Google Drive connected securely." + (f" Owner: {owner_email}" if owner_email else ""))
                 st.rerun()
             except Exception as exc:
-                st.session_state.pop("google_drive_oauth_state", None)
                 st.query_params.clear()
                 st.error(f"Google Drive connection failed: {exc}")
 
