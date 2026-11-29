@@ -287,6 +287,7 @@ def render_user_management(db_path: str, username: str, role: str) -> None:
                     "INSERT INTO app_users (username,password_hash,password_salt,role,created_by) VALUES (?,?,?,?,?)",
                     (new_username, _password_digest(new_password, salt), salt, new_role, username),
                 )
+                conn.execute("INSERT OR IGNORE INTO security_onboarding(username) VALUES (?)",(new_username,))
                 conn.commit()
                 log_event(db_path, username, "USER_CREATED", f"username={new_username}; role={new_role}")
                 save_now()
@@ -888,6 +889,8 @@ def _finish_staff_login(username: str, role: str) -> None:
     # generates new codes and never uploads plaintext.
     try:
         if auth_security.sync_recovery_codes_to_drive("database.db", username):
+            _set_security_onboarding_step("database.db",username,"drive_backup_done")
+            save_now()
             log_event("database.db", username, "STAFF_RECOVERY_CODES_DRIVE_SYNC", "Encrypted backup refreshed after successful login.")
     except Exception as exc:
         log_event("database.db", username, "STAFF_RECOVERY_CODES_DRIVE_SYNC_FAILED", str(exc)[:300])
@@ -899,6 +902,64 @@ def _finish_staff_login(username: str, role: str) -> None:
             "A successful staff login was completed from a client IP not previously recorded for this account."
         )
 
+
+
+
+def _ensure_security_onboarding(db_path, username):
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS security_onboarding (
+            username TEXT PRIMARY KEY COLLATE NOCASE,
+            recovery_codes_done INTEGER NOT NULL DEFAULT 0,
+            drive_backup_done INTEGER NOT NULL DEFAULT 0,
+            decrypt_backup_done INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS app_schema_migrations (
+            migration_key TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+        if not conn.execute("SELECT 1 FROM app_schema_migrations WHERE migration_key='security_onboarding_v1'").fetchone():
+            conn.execute("""INSERT OR IGNORE INTO security_onboarding
+                (username,recovery_codes_done,drive_backup_done,decrypt_backup_done)
+                SELECT username,1,1,1 FROM app_users""")
+            conn.execute("INSERT OR IGNORE INTO app_schema_migrations(migration_key) VALUES ('security_onboarding_v1')")
+        conn.execute("INSERT OR IGNORE INTO security_onboarding(username) VALUES (?)",(username,))
+
+
+def _set_security_onboarding_step(db_path, username, column):
+    if column not in {"recovery_codes_done","drive_backup_done","decrypt_backup_done"}:
+        raise ValueError("Unsupported onboarding field")
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(f"UPDATE security_onboarding SET {column}=1,updated_at=CURRENT_TIMESTAMP WHERE username=? COLLATE NOCASE",(username,))
+
+
+def _security_onboarding_status(db_path, username):
+    _ensure_security_onboarding(db_path, username)
+    with sqlite3.connect(db_path) as conn:
+        row=conn.execute("SELECT recovery_codes_done,drive_backup_done,decrypt_backup_done FROM security_onboarding WHERE username=? COLLATE NOCASE",(username,)).fetchone()
+        email=conn.execute("""SELECT 1 FROM staff_security WHERE username=? COLLATE NOCASE
+            AND enabled=1 AND recovery_email_verified=1 AND trim(recovery_email)<>''""",(username,)).fetchone()
+    return {"codes":bool(row and row[0]),"email":bool(email),"drive":bool(row and row[1]),"decrypt":bool(row and row[2])}
+
+
+def _render_security_onboarding(db_path, username):
+    items=[("codes","Generate 8-digit Recovery Codes"),("email","Recovery Email Setup"),
+           ("drive","Google Drive Backup"),("decrypt","Decrypt 2FA Backup (.enc)")]
+    status=_security_onboarding_status(db_path,username)
+    st.title("🔐 Complete Your Account Security Setup")
+    st.error("⚠️ Security setup is mandatory. Complete all four steps before using any other Government AI Platform feature. All other features remain locked until verification is complete.")
+    for key,label in items:
+        st.markdown(("🟢 **✔** " if status[key] else "🔴 **●** ")+label)
+    st.caption("Green ✔ = saved and verified. Red ● = incomplete or not verified.")
+    st.divider()
+    _show_staff_recovery_codes()
+    _render_staff_recovery_management(db_path,username)
+    _render_staff_recovery_email_setup(db_path,username)
+    _render_google_drive_backup_settings(db_path,username)
+    _render_account_decrypt_recovery_backup(db_path,username)
+    status=_security_onboarding_status(db_path,username)
+    if all(status.values()):
+        st.success("All four security requirements are verified. App features are now unlocked.")
+        return True
+    st.warning("Complete the remaining items above to unlock the application.")
+    return False
 
 
 def _email_code_digest(email, code):
@@ -1412,8 +1473,22 @@ def _show_staff_recovery_codes():
             st.warning("These are 10 backup codes, each 8 digits and usable once. Save them securely; they are shown only now.")
             st.code("\\n".join(codes))
             if st.button("I have saved these codes", key="dismiss_staff_recovery_codes"):
-                st.session_state.pop("staff_recovery_codes_once", None)
-                st.rerun()
+                username = st.session_state.get("current_user", "")
+                try:
+                    if auth_security.verify_local_recovery_backup("database.db", username) != 10:
+                        st.error("Encrypted backup must contain exactly 10 valid codes. Generate again.")
+                    else:
+                        with sqlite3.connect("database.db") as conn:
+                            count=conn.execute("SELECT COUNT(*) FROM staff_recovery_codes WHERE username=? COLLATE NOCASE AND used_at IS NULL",(username,)).fetchone()[0]
+                        if count != 10:
+                            st.error("10 active codes were not found in the database. Generate again.")
+                        else:
+                            _set_security_onboarding_step("database.db",username,"recovery_codes_done")
+                            st.session_state.pop("staff_recovery_codes_once",None)
+                            save_now()
+                            st.rerun()
+                except Exception as exc:
+                    st.error(f"Recovery-code save verification failed ({type(exc).__name__}). Generate again.")
 
 
 def _render_staff_recovery_management(db_path, username):
@@ -1492,6 +1567,8 @@ def _render_account_decrypt_recovery_backup(db_path, username):
                             db_path, username, "STAFF_RECOVERY_BACKUP_DECRYPTED",
                             f"Account owner decrypted and validated their own Google Drive backup; valid_codes={len(codes)}.",
                         )
+                        _set_security_onboarding_step(db_path,username,"decrypt_backup_done")
+                        save_now()
                         st.success(
                             f"Decryption successful. {len(codes)} unique 8-digit recovery code(s) passed validation."
                         )
@@ -1558,6 +1635,8 @@ def _render_account_decrypt_recovery_backup(db_path, username):
                             db_path, username, "STAFF_RECOVERY_BACKUP_FILE_DECRYPTED",
                             f"Account owner decrypted and validated uploaded .enc backup; valid_codes={len(codes)}.",
                         )
+                        _set_security_onboarding_step(db_path,username,"decrypt_backup_done")
+                        save_now()
                         st.success(
                             f"File decrypted successfully. {len(codes)} unique 8-digit recovery code(s) passed validation."
                         )
@@ -1609,7 +1688,9 @@ def _render_google_drive_backup_settings(db_path, username):
             if st.button("Test / upload encrypted backup now", key="drive_oauth_test_upload"):
                 try:
                     if auth_security.sync_recovery_codes_to_drive(db_path, username):
-                        st.success("Verified: 10 Recovery Codes Securely Backed Up")
+                        _set_security_onboarding_step(db_path,username,"drive_backup_done")
+                        save_now()
+                        st.success("Verified: encrypted backup uploaded, downloaded and verified")
                     else:
                         st.info("No saved recovery-code backup was found for this account yet.")
                 except Exception as exc:
@@ -2373,6 +2454,7 @@ def main():
     user_role = st.session_state.get("role", "user")
     username = st.session_state.get("current_user", "User")
     # Revalidate authorization on every app rerun so disabled accounts lose access promptly.
+    _ensure_security_onboarding(db_path, username)
     auth_conn = sqlite3.connect(db_path)
     try:
         auth_row = auth_conn.execute(
@@ -2393,6 +2475,14 @@ def main():
         st.session_state["analytics_session_id"] = secrets.token_urlsafe(18)
     _presence_id = st.session_state["analytics_session_id"]
     update_user_presence(db_path, _presence_id, username, user_role)
+
+    # Mandatory first-login security gate: no app features or navigation are rendered until all four checks pass.
+    onboarding_status = _security_onboarding_status(db_path, username)
+    if not all(onboarding_status.values()):
+        if _render_security_onboarding(db_path, username):
+            save_now()
+            st.rerun()
+        return
 
     # Background ticker. It used to re-run the WHOLE page every second (st_autorefresh); a re-run that arrives
     # while the page is still processing a click makes Streamlit drop that click (buttons / forms "do nothing").
