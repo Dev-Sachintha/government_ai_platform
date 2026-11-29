@@ -1062,6 +1062,7 @@ def _show_2fa_setup_tour(username):
           try {
             P.__govAvatarSrc='https://raw.githubusercontent.com/Dev-Sachintha/government_ai_platform/main/static/avatar.jpg';
           } catch(e) {}
+          P.__govTwoFaTourActive=true;
           function avatar(){try{return getAvatar();}catch(e){return null;}}
           function stopSpeech(){
             try{P.__govSession=(P.__govSession||0)+1;P.speechSynthesis.cancel();}catch(e){}
@@ -1093,13 +1094,13 @@ def _show_2fa_setup_tour(username):
             {match:/take a tour/i,text:'You have opened the guided tour. Ravana will explain the setup step by step. Use Next and Back to move through the guide.'},
             {match:/next/i,text:'Moving to the next setup instruction. Ravana will explain the next step now.'},
             {match:/back/i,text:'Returning to the previous setup instruction. Ravana will explain it again.'},
-            {match:/close tour/i,text:'Closing the guided tour. Your setup information remains on the page.'}
+            {match:/close tour|finish/i,text:'Closing the guided tour. Your setup information remains on the page.'}
           ];
           function explainControl(el){
-            if(!el)return;
+            if(!el||!P.__govTwoFaTourActive)return;
             const label=((el.innerText||el.textContent||el.getAttribute('aria-label')||el.getAttribute('placeholder')||'')+'').trim().replace(/\s+/g,' ');
             if(!label)return;
-            for(const item of explanations){if(item.match.test(label)){speak(item.text);return;}}
+            for(const item of explanations){if(item.match.test(label)){speak(item.text);if(/close tour|finish/i.test(label))P.__govTwoFaTourActive=false;return;}}
             if(el.matches('input,textarea')){
               const ph=(el.getAttribute('placeholder')||'').toLowerCase();
               const aria=(el.getAttribute('aria-label')||'').toLowerCase();
@@ -1118,7 +1119,7 @@ def _show_2fa_setup_tour(username):
             },true);
             P.document.addEventListener('focusin',function(ev){
               const el=ev.target;
-              if(el&&el.matches&&el.matches('input,textarea'))explainControl(el);
+              if(P.__govTwoFaTourActive&&el&&el.matches&&el.matches('input,textarea'))explainControl(el);
             },true);
           }
           document.getElementById('twofaReplay').addEventListener('click',function(){speak(currentStep);});
