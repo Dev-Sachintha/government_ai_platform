@@ -103,26 +103,30 @@ never the app repo, or every save would redeploy the app. Keep the repo private:
 
 ## Encrypted Google Drive backup for 2FA recovery codes
 
-The platform stores recovery-code hashes for verification and an encrypted copy of the currently generated codes for backup. The encrypted backup is uploaded to a private folder in the administrator's personal Google Drive using **OAuth 2.0 user authorization**. No service account is used. The Google refresh token and recovery-code backup are encrypted with `AUTH_ENCRYPTION_KEY` before being stored in SQLite. On successful logins, the existing encrypted backup is refreshed; login does not generate new codes.
+The platform stores one-way recovery-code hashes for verification and a Fernet-encrypted copy for backup. The encrypted backup is stored in a platform-managed Google Drive Shared Drive using a **Google Service Account**. Users, Analysts and Admins do not connect personal Gmail accounts and do not see a Google OAuth consent screen. Each platform account gets a separate opaque .enc filename; usernames and plaintext recovery codes are never uploaded. The encryption key remains AUTH_ENCRYPTION_KEY in Streamlit Secrets.
 
-### One-time Google Drive OAuth setup
+### One-time Google Service Account setup
 
-1. In Google Cloud Console, select the project and enable **Google Drive API**.
-2. Open **Google Auth Platform → Branding** and configure the app name and support email. Configure the audience as **External**. If the app is in Testing mode, add the Gmail account that will connect Drive under **Test users**.
-3. Open **Google Auth Platform → Clients → Create Client**. Choose **Web application**.
-4. Add your exact Streamlit app URL (for example `https://your-app-name.streamlit.app`) under **Authorized redirect URIs**. Do not add a trailing slash unless your actual app URL uses one. Create the client and download its JSON file.
-5. In your own Google Drive, create a private folder for encrypted backups and copy its folder ID from the URL after `/folders/`.
+1. In Google Cloud Console (https://console.cloud.google.com/), select or create a project and enable **Google Drive API**.
+2. Open **IAM & Admin → Service Accounts** and create a service account for the Government AI Platform.
+3. Create a JSON key for that service account and download it securely. Never commit this key to GitHub or share it publicly.
+4. Create or select a **Google Workspace Shared Drive** for platform backups. Add the service account's client_email as a member with **Content manager** access. Use a Shared Drive so files are owned by the organization rather than by a service account with no personal Drive storage quota.
+5. Open the Shared Drive folder that will contain the encrypted backups and copy its folder ID from the URL after /folders/.
 6. In Streamlit Cloud → Manage app → Settings → Secrets, add:
-   ```toml
-   GOOGLE_DRIVE_OAUTH_CLIENT_JSON = """{ paste the complete downloaded OAuth web-client JSON here }"""
-   GOOGLE_DRIVE_OAUTH_REDIRECT_URI = "https://your-app-name.streamlit.app"
-   GOOGLE_DRIVE_BACKUP_FOLDER_ID = "your-private-folder-id"
-   ```
-   Keep `AUTH_ENCRYPTION_KEY` configured. Never put the OAuth client JSON or encryption key in GitHub.
-7. Save and reboot the Streamlit app. Sign in as an Admin, open **☁️ Google Drive Backup** in the sidebar, click **Connect Google Drive**, continue to Google, choose the correct Gmail account, and approve the requested Drive file access.
-8. Return to the app. The admin panel should show **Google account connected**. Click **Test / upload encrypted backup now** to upload the existing encrypted backup.
 
-The OAuth connection is stored encrypted in the app database and uses Google's offline refresh token so backups can be updated after the user has left the app. If the OAuth consent screen remains in Testing mode, Google may expire refresh tokens after seven days; publish the consent app appropriately for ongoing use and complete any verification Google requires for the requested scopes. The app only uploads encrypted `.enc` files with opaque filenames. If Drive is not connected, login remains available and backup upload is skipped.
+~~~toml
+GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON = """{ paste the complete downloaded service-account JSON here }"""
+GOOGLE_DRIVE_BACKUP_FOLDER_ID = "your-shared-drive-folder-id"
+AUTH_ENCRYPTION_KEY = "your-existing-fernet-key"
+~~~
+
+Keep the JSON key and encryption key only in Streamlit Secrets. Do not paste either value into chat, source code or GitHub.
+
+7. Save the secrets and reboot the Streamlit app. Open **☁️ Google Drive Backup** while signed in and press **Test / upload encrypted backup now**. The app uploads the encrypted file, downloads it again and verifies that the recovery-code set matches before marking backup complete.
+
+After this one-time server setup, all platform users use the same service identity automatically. Each user's backup remains isolated by a non-identifying filename and encrypted payload. Login refreshes the existing backup when possible; it never generates new recovery codes. Drive failures are reported and do not silently mark the backup as complete.
+
+**Important:** Google Workspace Shared Drives are the recommended destination. A normal personal Gmail My Drive is not equivalent: service accounts do not have ordinary personal Drive storage quota, so uploads into a folder shared from a consumer Gmail account may fail with a storage/quota error. If you only have a personal Gmail account and no Workspace Shared Drive, use a dedicated OAuth owner account instead; that still avoids requiring every end user to authorize Google, but it is not the Service Account architecture described above.
 
 ## Talking avatar (🔊 Listen)
 When you press **🔊 Listen** under an AI answer, a picture panel (`static/avatar.jpg`) pops up in the
