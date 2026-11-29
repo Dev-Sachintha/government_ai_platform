@@ -393,6 +393,7 @@ def _find_drive_backup(drive, folder_id, username):
         q=f"name='{escaped_name}' and '{escaped_folder}' in parents and trashed=false",
         fields="files(id,name)",
         pageSize=3,
+        corpora="allDrives",
         supportsAllDrives=True,
         includeItemsFromAllDrives=True,
     ).execute()
