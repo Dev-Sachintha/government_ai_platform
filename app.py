@@ -1274,29 +1274,43 @@ def _render_passkey_settings(db_path: str, username: str) -> None:
         return
 
     state_key = f"passkey_register:{username.casefold()}"
+    register_totp = st.text_input(
+        "Current Authenticator code (required to add a passkey)",
+        max_chars=6, type="password", placeholder="000000", key="passkey_register_totp",
+    )
     if count == 0:
         if st.button("➕ Register Face ID / Passkey on this device", type="primary", key="passkey_register_start"):
-            try:
-                st.session_state[state_key] = {
-                    "options": auth_security.passkey_registration_options(db_path, username),
-                    "nonce": secrets.token_urlsafe(12),
-                }
-                st.rerun()
-            except Exception as exc:
-                st.error(f"Could not start passkey registration: {exc}")
+            if len(register_totp.strip()) != 6 or not register_totp.strip().isdigit():
+                st.error("Enter your current 6-digit Authenticator code before adding a passkey.")
+            elif auth_security.verify_totp_detailed(db_path, username, register_totp.strip()) != "valid":
+                st.error("Authenticator code is invalid or already used. Wait for a fresh code.")
+            else:
+                try:
+                    st.session_state[state_key] = {
+                        "options": auth_security.passkey_registration_options(db_path, username),
+                        "nonce": secrets.token_urlsafe(12),
+                    }
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"Could not start passkey registration: {exc}")
         st.info("Keep your Authenticator app enabled as a fallback. Register the passkey on a device you control.")
     else:
         st.success(f"{count} passkey(s) registered for this account.")
         st.caption("You can use any registered passkey after entering your account password.")
         if st.button("➕ Register another device passkey", key="passkey_register_additional"):
-            try:
-                st.session_state[state_key] = {
-                    "options": auth_security.passkey_registration_options(db_path, username),
-                    "nonce": secrets.token_urlsafe(12),
-                }
-                st.rerun()
-            except Exception as exc:
-                st.error(f"Could not start passkey registration: {exc}")
+            if len(register_totp.strip()) != 6 or not register_totp.strip().isdigit():
+                st.error("Enter your current 6-digit Authenticator code before adding a passkey.")
+            elif auth_security.verify_totp_detailed(db_path, username, register_totp.strip()) != "valid":
+                st.error("Authenticator code is invalid or already used. Wait for a fresh code.")
+            else:
+                try:
+                    st.session_state[state_key] = {
+                        "options": auth_security.passkey_registration_options(db_path, username),
+                        "nonce": secrets.token_urlsafe(12),
+                    }
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"Could not start passkey registration: {exc}")
         with st.expander("Remove all passkeys from this account"):
             confirm_totp = st.text_input("Current 6-digit Authenticator code", max_chars=6, type="password", key="passkey_remove_totp")
             if st.button("🗑️ Remove passkeys", key="passkey_remove_button"):
