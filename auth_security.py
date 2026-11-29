@@ -677,6 +677,31 @@ def sync_recovery_codes_to_drive(db_path, username):
         ) from exc
 
 
+def read_drive_encrypted_recovery_backup(db_path, username):
+    """Return the original encrypted .enc bytes for this account after validating them."""
+    try:
+        drive = _google_drive_service(db_path)
+        folder_id = _drive_backup_folder_id(db_path, drive)
+        found = _find_drive_backup(drive, folder_id, username)
+        if not found:
+            raise RuntimeError("No encrypted recovery backup was found for this account.")
+        if len(found) != 1:
+            raise RuntimeError("Multiple matching encrypted backups were found. Contact the platform administrator.")
+        encrypted_blob = _download_drive_backup(drive, found[0]["id"])
+        _decrypt_and_validate_recovery_backup(encrypted_blob, expected_count=None)
+        return bytes(encrypted_blob)
+    except RuntimeError:
+        raise
+    except Exception as exc:
+        logging.warning(
+            "Encrypted .enc download failed for account %s: %s",
+            str(username)[:80], type(exc).__name__,
+        )
+        raise RuntimeError(
+            f"Google Drive backup could not be downloaded or validated ({type(exc).__name__})."
+        ) from exc
+
+
 def read_drive_recovery_backup(db_path, username):
     """Download and decrypt the account's encrypted backup from the platform Shared Drive.
 
