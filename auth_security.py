@@ -1052,7 +1052,6 @@ def passkey_registration_options(db_path, username):
 def passkey_finish_registration(db_path, username, credential_json):
     import json, base64
     from webauthn import verify_registration_response
-    from webauthn.helpers import base64url_to_bytes
     _rp_id, origin, _rp_name = _passkey_config()
     challenge_text = _passkey_take_challenge(db_path, username, "register")
     if not challenge_text:
