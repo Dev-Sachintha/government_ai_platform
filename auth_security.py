@@ -333,7 +333,7 @@ def generate_recovery_codes(db_path, username, count=10):
 GOOGLE_DRIVE_SCOPES = [
     "https://www.googleapis.com/auth/drive.file",
     "openid",
-    "email",
+    "https://www.googleapis.com/auth/userinfo.email",
 ]
 _DRIVE_BACKUP_FOLDER_NAME = "Government AI Platform - 2FA Backups"
 
