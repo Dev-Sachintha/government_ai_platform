@@ -1127,8 +1127,8 @@ def _show_2fa_setup_tour(username):
           // Automatically narrate this step after the tour iframe is ready.
           setTimeout(function(){speak(currentStep);},350);
         })();
-        </script></body></html>"
-    ).replace("__TWOFA_SPEECH__", speech_json)
+        </script></body></html>
+        """).replace("__TWOFA_SPEECH__", speech_json)
     components.html(tour_html, height=118, scrolling=False)
 
     st.divider()
