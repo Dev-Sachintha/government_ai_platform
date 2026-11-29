@@ -983,6 +983,7 @@ def _render_security_onboarding(db_path, username):
     _show_staff_recovery_codes()
     _render_staff_recovery_management(db_path,username)
     _render_staff_recovery_email_setup(db_path,username)
+    _render_download_encrypted_recovery_backup(db_path, username)
     _render_account_decrypt_recovery_backup(db_path,username)
     status=_security_onboarding_status(db_path,username)
     if all(status[key] for key in ("codes","email","drive","decrypt")):
@@ -1580,6 +1581,104 @@ def _render_staff_recovery_management(db_path, username):
                 else:
                     st.error("Authenticator code is invalid or expired. Check that the correct Government AI Platform entry is selected and your phone's date/time is set automatically. Backup codes were not changed.")
 
+
+
+def _render_download_encrypted_recovery_backup(db_path, username):
+    """Email-OTP protected download of the account's original encrypted Google Drive backup."""
+    with st.expander("📥 Download Encrypted Backup (.enc)", expanded=False):
+        st.caption(
+            "The original encrypted .enc file will be downloaded without decrypting it. "
+            "A one-time code is sent to your verified recovery email first."
+        )
+        auth_security.ensure_security_table(db_path)
+        with sqlite3.connect(db_path) as conn:
+            row = conn.execute(
+                """SELECT recovery_email FROM staff_security
+                   WHERE username=? COLLATE NOCASE AND enabled=1
+                     AND recovery_email_verified=1 AND trim(recovery_email)<>''""",
+                (username,),
+            ).fetchone()
+        recovery_email = str(row[0]).strip().lower() if row else ""
+        if not recovery_email:
+            st.warning("Verify a recovery email in Recovery Email Setup before downloading the encrypted backup.")
+            return
+
+        st.caption("Verified recovery email: " + recovery_email)
+        pending_key = "enc_backup_download_otp"
+        pending = st.session_state.get(pending_key)
+        if st.button("✉️ Send download verification code", key="send_enc_backup_download_otp"):
+            code = f"{secrets.randbelow(1000000):06d}"
+            if auth_security.send_recovery_email_code(recovery_email, code):
+                st.session_state[pending_key] = {
+                    "username": username,
+                    "email": recovery_email,
+                    "digest": _email_code_digest(recovery_email, code),
+                    "expires": time.time() + 600,
+                    "attempts": 0,
+                    "verified": False,
+                }
+                st.success("A one-time verification code was sent. It expires in 10 minutes.")
+                pending = st.session_state[pending_key]
+            else:
+                st.error("Could not send the verification email. Check the SMTP configuration.")
+
+        pending = st.session_state.get(pending_key)
+        if pending and str(pending.get("username", "")).lower() == str(username).lower():
+            if time.time() > pending.get("expires", 0):
+                st.session_state.pop(pending_key, None)
+                st.warning("The download verification code expired. Request a new code.")
+            elif not pending.get("verified"):
+                with st.form("verify_enc_backup_download_otp_form"):
+                    entered = st.text_input("Email verification code", max_chars=6, placeholder="000000", type="password")
+                    submitted = st.form_submit_button("Verify email and prepare .enc download", type="primary")
+                if submitted:
+                    valid = (
+                        len(entered.strip()) == 6
+                        and entered.strip().isdigit()
+                        and pending.get("attempts", 0) < 5
+                        and time.time() <= pending.get("expires", 0)
+                        and hmac.compare_digest(
+                            _email_code_digest(recovery_email, entered.strip()),
+                            pending.get("digest", ""),
+                        )
+                    )
+                    if valid:
+                        try:
+                            encrypted_blob = auth_security.read_drive_encrypted_recovery_backup(db_path, username)
+                            pending["verified"] = True
+                            pending["download_blob"] = encrypted_blob
+                            pending["download_expires"] = time.time() + 300
+                            st.session_state[pending_key] = pending
+                            log_event(
+                                db_path, username, "STAFF_ENCRYPTED_BACKUP_DOWNLOADED",
+                                "Account owner verified recovery email OTP and prepared their own encrypted .enc backup.",
+                            )
+                            save_now()
+                            st.success("Email verified. Your encrypted backup is ready.")
+                        except Exception as exc:
+                            st.error(f"Could not retrieve the encrypted backup: {exc}")
+                    else:
+                        pending["attempts"] = int(pending.get("attempts", 0)) + 1
+                        st.session_state[pending_key] = pending
+                        if pending["attempts"] >= 5:
+                            st.session_state.pop(pending_key, None)
+                            st.error("Too many incorrect attempts. Request a new verification code.")
+                        else:
+                            st.error("The email code is invalid or expired.")
+            elif pending.get("verified"):
+                if time.time() > pending.get("download_expires", 0):
+                    st.session_state.pop(pending_key, None)
+                    st.warning("The prepared download expired. Request a new verification code.")
+                else:
+                    st.download_button(
+                        "⬇️ Download my encrypted .enc backup",
+                        data=pending["download_blob"],
+                        file_name="government_ai_2fa_recovery_backup.enc",
+                        mime="application/octet-stream",
+                        key="download_verified_encrypted_recovery_backup",
+                        use_container_width=True,
+                    )
+                    st.caption("The downloaded file remains encrypted. Keep it private and do not share it.")
 
 
 def _render_account_decrypt_recovery_backup(db_path, username):
@@ -2659,6 +2758,7 @@ def main():
         _show_staff_recovery_codes()
         _render_staff_recovery_management(db_path, username)
         _render_staff_recovery_email_setup(db_path, username)
+        _render_download_encrypted_recovery_backup(db_path, username)
         _render_account_decrypt_recovery_backup(db_path, username)
 
     if is_staff:
