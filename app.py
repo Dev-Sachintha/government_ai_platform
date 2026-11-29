@@ -1045,6 +1045,7 @@ def _show_2fa_setup_tour(username):
         st.info("💡 " + tip)
 
         # One unified, responsive player: Ravana avatar + Sinhala walkthrough + animated demo.
+        avatar_script = AVATAR_JS
         # All visuals use illustrative values only; never expose live 2FA secrets or recovery codes.
         tour_html = (
             "<!doctype html><html lang='si'><head><meta charset='utf-8'>"
