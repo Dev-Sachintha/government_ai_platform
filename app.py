@@ -1044,6 +1044,32 @@ def _show_2fa_setup_tour(username):
         st.write(description)
         st.info("💡 " + tip)
 
+        # Animated Sinhala demo using illustrative data only (no real secrets or recovery codes).
+        demo_html = r'''
+        <!doctype html><html lang="si"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+        <style>
+        *{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;color:#172033}.player{border:1px solid #dbe2ef;border-radius:16px;padding:14px;background:linear-gradient(135deg,#f8faff,#eef2ff)}
+        .head{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}.tag{font-size:12px;color:#5146d8;font-weight:700;background:#e7e9ff;padding:5px 9px;border-radius:20px}
+        .stage{margin-top:12px;background:#fff;border:1px solid #e2e8f0;border-radius:13px;min-height:180px;padding:16px;display:grid;grid-template-columns:minmax(100px,.8fr) 1.2fr;gap:16px;align-items:center}
+        .phone{margin:auto;width:108px;height:150px;border:5px solid #25324b;border-radius:18px;background:#f8fafc;padding:10px;text-align:center}.screen{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;font-size:11px}
+        .qr{width:65px;height:65px;background:repeating-conic-gradient(#111 0 25%,#fff 0 50%) 0/12px 12px;border:5px solid white;outline:1px solid #ddd}.dots{font-size:19px;letter-spacing:3px;color:#5146d8;font-weight:bold}.copy{font-size:11px;background:#eef2ff;padding:7px;border-radius:6px;word-break:break-all}
+        h3{margin:0 0 8px;font-size:17px}.si{font-size:14px;line-height:1.65;margin:0 0 7px}.en{font-size:12px;color:#64748b;margin:0}.controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}
+        button{border:0;border-radius:20px;padding:9px 14px;background:#5146d8;color:#fff;font-weight:700;cursor:pointer}button.secondary{background:#e8ebf5;color:#24324b}.progress{height:6px;background:#e2e8f0;border-radius:9px;overflow:hidden;margin-top:12px}#bar{height:100%;width:0;background:#5146d8;transition:width .3s}@media(max-width:440px){.stage{grid-template-columns:1fr}.phone{width:92px;height:128px}.si{font-size:13px}}
+        </style></head><body><div class="player"><div class="head"><strong>▶ 2FA Setup — Sample Demo</strong><span class="tag">DEMO DATA ONLY</span></div>
+        <div class="stage"><div class="phone"><div class="screen" id="visual"><strong>Authenticator</strong><div class="qr"></div><small>Scan demo QR</small></div></div><div><h3 id="title"></h3><p class="si" id="caption"></p><p class="en" id="tech"></p></div></div>
+        <div class="progress"><div id="bar"></div></div><div class="controls"><button id="play">▶ Play</button><button class="secondary" id="prev">← Back</button><button class="secondary" id="next">Next →</button><button class="secondary" id="voice">🔊 Voice: Off</button><span id="counter" class="en">1 / 5</span></div></div>
+        <script>(function(){const data=[
+        ["Authenticator App එක තෝරන්න","ඔබ භාවිත කරන Authenticator App එක විවෘත කර Add account තෝරන්න.","Technical step: Choose an authenticator app.","<strong>Authenticator</strong><div class='dots'>•••</div><small>Add account</small>"],
+        ["QR Code එක Scan කරන්න","App එකේ Scan QR Code තෝරා Demo QR එක Scan කරන්න. Scan කළ නොහැකි නම් Manual Setup භාවිත කරන්න.","Technical step: Scan QR code or enter a setup key manually.","<strong>Scan QR Code</strong><div class='qr'></div><small>Illustration only</small>"],
+        ["Recovery Email එක Verify කරන්න","ඔබට ප්‍රවේශ විය හැකි Email ලිපිනයක් ඇතුළත් කර Verification Code එක ලබාගෙන Verify කරන්න.","Technical step: Verify your recovery email address.","<strong>Recovery Email</strong><div class='copy'>name@example.com</div><small>••••••</small>"],
+        ["6-digit Code එක ඇතුළත් කරන්න","Authenticator App එකේ පෙන්වන වත්මන් ඉලක්කම් 6ක Code එක ඇතුළත් කර Verify කරන්න.","Technical step: Enter the current 6-digit TOTP code.","<strong>Verification Code</strong><div class='dots'>123 456</div><small>Sample code only</small>"],
+        ["Recovery Codes ආරක්ෂිතව තබාගන්න","Setup සාර්ථක වූ පසු ලැබෙන Recovery Codes ආරක්ෂිත ස්ථානයක තබාගන්න. කිසිවෙකු සමඟ බෙදා නොගන්න.","Technical step: Store one-time recovery codes securely.","<strong>Recovery Codes</strong><div class='copy'>DEMO-CODE<br>DEMO-CODE</div><small>Not real recovery codes</small>"]
+        ];let i=0,playing=false,timer=null,voice=false;const $=x=>document.getElementById(x);function render(){let d=data[i];$('title').textContent=(i+1)+'. '+d[0];$('caption').textContent=d[1];$('tech').textContent=d[2];$('visual').innerHTML=d[3];$('counter').textContent=(i+1)+' / 5';$('bar').style.width=((i+1)*20)+'%';}
+        function speak(){if(!voice||!window.speechSynthesis)return;speechSynthesis.cancel();let u=new SpeechSynthesisUtterance(data[i][0]+'. '+data[i][1]);u.lang='si-LK';u.rate=.9;speechSynthesis.speak(u);}function stop(){playing=false;clearInterval(timer);$('play').textContent='▶ Play';}
+        function next(){i=(i+1)%5;render();speak();}$('next').onclick=next;$('prev').onclick=()=>{i=(i+4)%5;render();speak();};$('play').onclick=()=>{if(playing){stop();return;}playing=true;$('play').textContent='Ⅱ Pause';speak();timer=setInterval(()=>{if(i===4){stop();return;}next();},6500);};$('voice').onclick=()=>{voice=!voice;$('voice').textContent=voice?'🔊 Voice: On':'🔊 Voice: Off';if(!voice&&window.speechSynthesis)speechSynthesis.cancel();else speak();};render();})();</script></body></html>
+        '''
+        components.html(demo_html, height=350, scrolling=False)
+
         # The iframe uses the same Ravana avatar engine as the platform's Listen feature.
         # It speaks the current step automatically and watches the parent Streamlit page
         # for clicks/focus on enrollment controls so each option receives its own explanation.
