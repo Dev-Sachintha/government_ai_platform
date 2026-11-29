@@ -393,8 +393,21 @@ def google_drive_oauth_connected(db_path, username=None):
         return False
 
 
-def google_drive_oauth_authorization_url():
-    """Create an OAuth URL; caller must keep the returned state in Streamlit session state."""
+def _ensure_drive_oauth_state_table(db_path):
+    """Persist a short-lived, one-time OAuth state across Streamlit reruns/callbacks."""
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS platform_drive_oauth_state (
+                id INTEGER PRIMARY KEY CHECK(id=1),
+                state_hash TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                used INTEGER NOT NULL DEFAULT 0
+            )
+        """)
+
+
+def google_drive_oauth_authorization_url(db_path=None):
+    """Create an OAuth URL and persist only a hash of its CSRF state for 10 minutes."""
     from google_auth_oauthlib.flow import Flow
     config, redirect_uri = _google_drive_oauth_config()
     flow = Flow.from_client_config(config, scopes=GOOGLE_DRIVE_SCOPES, redirect_uri=redirect_uri)
@@ -403,19 +416,45 @@ def google_drive_oauth_authorization_url():
         include_granted_scopes="true",
         prompt="consent select_account",
     )
+    if db_path:
+        _ensure_drive_oauth_state_table(db_path)
+        state_hash = hashlib.sha256(state.encode("utf-8")).hexdigest()
+        with sqlite3.connect(db_path) as conn:
+            conn.execute("""
+                INSERT INTO platform_drive_oauth_state(id, state_hash, created_at, used)
+                VALUES (1, ?, ?, 0)
+                ON CONFLICT(id) DO UPDATE SET state_hash=excluded.state_hash,
+                    created_at=excluded.created_at, used=0
+            """, (state_hash, time.time()))
     return url, state
 
 
-def google_drive_oauth_complete(db_path, code, returned_state, expected_state):
-    """Exchange a validated one-time code and store only an encrypted refresh token."""
+def google_drive_oauth_complete(db_path, code, returned_state, expected_state=None):
+    """Validate a persisted one-time CSRF state, exchange the code, and encrypt the refresh token."""
     from google_auth_oauthlib.flow import Flow
-    if not code or not expected_state or not returned_state or not secrets.compare_digest(
-        str(returned_state), str(expected_state)
-    ):
+    if not code or not returned_state:
         raise RuntimeError("Google OAuth state verification failed. Start the connection process again.")
+    _ensure_drive_oauth_state_table(db_path)
+    supplied_hash = hashlib.sha256(str(returned_state).encode("utf-8")).hexdigest()
+    with sqlite3.connect(db_path, timeout=10) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT state_hash, created_at, used FROM platform_drive_oauth_state WHERE id=1"
+        ).fetchone()
+        if (
+            not row
+            or row[2]
+            or time.time() - float(row[1]) > 600
+            or time.time() < float(row[1])
+            or not secrets.compare_digest(str(row[0]), supplied_hash)
+        ):
+            conn.rollback()
+            raise RuntimeError("Google OAuth state verification failed or expired. Start the connection process again.")
+        conn.execute("UPDATE platform_drive_oauth_state SET used=1 WHERE id=1")
+        conn.commit()
     config, redirect_uri = _google_drive_oauth_config()
     flow = Flow.from_client_config(
-        config, scopes=GOOGLE_DRIVE_SCOPES, state=expected_state, redirect_uri=redirect_uri
+        config, scopes=GOOGLE_DRIVE_SCOPES, state=str(returned_state), redirect_uri=redirect_uri
     )
     flow.fetch_token(code=code)
     credentials = flow.credentials
