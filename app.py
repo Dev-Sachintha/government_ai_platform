@@ -1311,9 +1311,9 @@ def _render_passkey_settings(db_path: str, username: str) -> None:
                     st.rerun()
                 except Exception as exc:
                     st.error(f"Could not start passkey registration: {exc}")
-        with st.expander("Remove all passkeys from this account"):
+        with st.expander("Disable passkey login for this account"):
             confirm_totp = st.text_input("Current 6-digit Authenticator code", max_chars=6, type="password", key="passkey_remove_totp")
-            if st.button("🗑️ Remove passkeys", key="passkey_remove_button"):
+            if st.button("🔒 Disable passkey login / remove all passkeys", key="passkey_remove_button"):
                 if not (confirm_totp.isdigit() and len(confirm_totp) == 6):
                     st.error("Enter a current 6-digit Authenticator code.")
                 elif not auth_security.verify_totp_detailed(db_path, username, confirm_totp) == "valid":
@@ -1322,7 +1322,7 @@ def _render_passkey_settings(db_path: str, username: str) -> None:
                     auth_security.remove_passkeys(db_path, username)
                     log_event(db_path, username, "PASSKEYS_REMOVED", "All account passkeys removed after TOTP re-verification.")
                     save_now()
-                    st.success("Passkeys removed. Authenticator sign-in remains enabled.")
+                    st.success("Passkey login is disabled. Authenticator sign-in remains enabled.")
                     st.rerun()
 
     pending = st.session_state.get(state_key)
