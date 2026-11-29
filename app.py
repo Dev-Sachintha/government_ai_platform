@@ -921,7 +921,18 @@ def _ensure_security_onboarding(db_path, username):
                 (username,recovery_codes_done,drive_backup_done,decrypt_backup_done)
                 SELECT username,1,1,1 FROM app_users""")
             conn.execute("INSERT OR IGNORE INTO app_schema_migrations(migration_key) VALUES ('security_onboarding_v1')")
-        conn.execute("INSERT OR IGNORE INTO security_onboarding(username) VALUES (?)",(username,))
+        columns={row[1] for row in conn.execute("PRAGMA table_info(security_onboarding)")}
+        if "required" not in columns:
+            conn.execute("ALTER TABLE security_onboarding ADD COLUMN required INTEGER NOT NULL DEFAULT 1")
+        if not conn.execute("SELECT 1 FROM app_schema_migrations WHERE migration_key='security_onboarding_v2'").fetchone():
+            conn.execute("""UPDATE security_onboarding SET required=0
+                WHERE username IN (
+                    SELECT u.username FROM app_users u
+                    JOIN app_schema_migrations m ON m.migration_key='security_onboarding_v1'
+                    WHERE u.created_at <= m.applied_at
+                )""")
+            conn.execute("INSERT OR IGNORE INTO app_schema_migrations(migration_key) VALUES ('security_onboarding_v2')")
+        conn.execute("INSERT OR IGNORE INTO security_onboarding(username,required) VALUES (?,1)",(username,))
 
 
 def _set_security_onboarding_step(db_path, username, column):
@@ -937,7 +948,9 @@ def _security_onboarding_status(db_path, username):
         row=conn.execute("SELECT recovery_codes_done,drive_backup_done,decrypt_backup_done FROM security_onboarding WHERE username=? COLLATE NOCASE",(username,)).fetchone()
         email=conn.execute("""SELECT 1 FROM staff_security WHERE username=? COLLATE NOCASE
             AND enabled=1 AND recovery_email_verified=1 AND trim(recovery_email)<>''""",(username,)).fetchone()
-    return {"codes":bool(row and row[0]),"email":bool(email),"drive":bool(row and row[1]),"decrypt":bool(row and row[2])}
+    with sqlite3.connect(db_path) as conn:
+        required_row=conn.execute("SELECT required FROM security_onboarding WHERE username=? COLLATE NOCASE",(username,)).fetchone()
+    return {"required":bool(required_row and required_row[0]),"codes":bool(row and row[0]),"email":bool(email),"drive":bool(row and row[1]),"decrypt":bool(row and row[2])}
 
 
 def _render_security_onboarding(db_path, username):
@@ -956,7 +969,7 @@ def _render_security_onboarding(db_path, username):
     _render_google_drive_backup_settings(db_path,username)
     _render_account_decrypt_recovery_backup(db_path,username)
     status=_security_onboarding_status(db_path,username)
-    if all(status.values()):
+    if all(status[key] for key in ("codes","email","drive","decrypt")):
         st.success("All four security requirements are verified. App features are now unlocked.")
         return True
     st.warning("Complete the remaining items above to unlock the application.")
@@ -1513,10 +1526,15 @@ def _render_staff_recovery_management(db_path, username):
                 if totp_status == "valid":
                     codes = auth_security.generate_recovery_codes(db_path, username)
                     st.session_state["staff_recovery_codes_once"] = codes
+                    with sqlite3.connect(db_path) as conn:
+                        conn.execute("""UPDATE security_onboarding SET recovery_codes_done=0,
+                            drive_backup_done=0,decrypt_backup_done=0,updated_at=CURRENT_TIMESTAMP
+                            WHERE username=? COLLATE NOCASE""",(username,))
                     try:
                         verified_count = auth_security.sync_recovery_codes_to_drive(db_path, username)
                         if verified_count:
-                            st.success("Verified: 10 Recovery Codes Securely Backed Up")
+                            _set_security_onboarding_step(db_path,username,"drive_backup_done")
+                            st.success("Verified: encrypted backup uploaded, downloaded and verified")
                         else:
                             st.warning("The encrypted local backup is valid, but Google Drive is not connected. Drive backup was not verified.")
                     except Exception as exc:
@@ -2479,8 +2497,10 @@ def main():
 
     # Mandatory first-login security gate: no app features or navigation are rendered until all four checks pass.
     onboarding_status = _security_onboarding_status(db_path, username)
-    if not all(onboarding_status.values()):
+    if onboarding_status["required"] and not all(onboarding_status[key] for key in ("codes","email","drive","decrypt")):
         if _render_security_onboarding(db_path, username):
+            with sqlite3.connect(db_path) as conn:
+                conn.execute("UPDATE security_onboarding SET required=0,updated_at=CURRENT_TIMESTAMP WHERE username=? COLLATE NOCASE",(username,))
             save_now()
             st.rerun()
         return
