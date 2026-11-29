@@ -1536,7 +1536,7 @@ def _render_staff_recovery_management(db_path, username):
                             _set_security_onboarding_step(db_path,username,"drive_backup_done")
                             st.success("Verified: encrypted backup uploaded, downloaded and verified")
                         else:
-                            st.warning("The encrypted local backup is valid, but Google Drive is not connected. Drive backup was not verified.")
+                            st.warning("The encrypted local backup is valid, but the platform Google Drive Service Account backup was not verified.")
                     except Exception as exc:
                         st.warning(f"Codes were generated, but Google Drive backup failed: {exc}")
                     log_event(db_path, username, "STAFF_RECOVERY_CODES_REGENERATED", "10 one-time recovery codes generated after TOTP verification.")
