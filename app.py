@@ -1679,23 +1679,56 @@ def _render_account_decrypt_recovery_backup(db_path, username):
 
 
 def _render_google_drive_backup_settings(db_path, username):
-    """Show platform-managed Service Account backup; users do not connect personal Google accounts."""
-    with st.expander("☁️ Google Drive Backup", expanded=False):
-        if not auth_security.google_drive_service_account_ready():
-            st.error("Platform Google Drive Service Account is not configured.")
-            st.markdown(
-                "The administrator must configure GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON and "
-                "GOOGLE_DRIVE_BACKUP_FOLDER_ID in Streamlit Secrets, then grant the Service "
-                "Account access to the platform Shared Drive folder."
-            )
-            st.caption("Individual users do not need to sign in to Google or approve OAuth access.")
+    """Admin-only connection to the single platform-owned personal Gmail Drive."""
+    if st.session_state.get("role") != "admin":
+        return
+    with st.expander("☁️ Platform Google Drive Backup", expanded=False):
+        if not auth_security.google_drive_oauth_configured():
+            st.error("Google OAuth client is not configured.")
+            st.caption("Admin: add GOOGLE_DRIVE_OAUTH_CLIENT_JSON and GOOGLE_DRIVE_OAUTH_REDIRECT_URI to Streamlit Secrets.")
             return
-        st.success("Platform Google Drive Service Account is configured.")
-        st.caption(
-            "Your recovery backup is encrypted and stored as a separate, opaque .enc file. "
-            "No personal Google account connection is required."
-        )
-        if st.button("Test / upload encrypted backup now", key="drive_service_account_test_upload"):
+
+        # Process the OAuth redirect in this Streamlit session and validate CSRF state.
+        query = st.query_params
+        auth_code = query.get("code")
+        auth_error = query.get("error")
+        returned_state = query.get("state")
+        expected_state = st.session_state.get("google_drive_oauth_state")
+        if auth_error:
+            st.error("Google Drive authorization was not completed. Please try again.")
+            st.session_state.pop("google_drive_oauth_state", None)
+            st.query_params.clear()
+        elif auth_code:
+            try:
+                owner_email = auth_security.google_drive_oauth_complete(
+                    db_path, auth_code, returned_state, expected_state
+                )
+                st.session_state.pop("google_drive_oauth_state", None)
+                st.query_params.clear()
+                log_event(db_path, username, "PLATFORM_GOOGLE_DRIVE_CONNECTED", "Platform owner OAuth connection established.")
+                save_now()
+                st.success("Google Drive connected securely." + (f" Owner: {owner_email}" if owner_email else ""))
+                st.rerun()
+            except Exception as exc:
+                st.session_state.pop("google_drive_oauth_state", None)
+                st.query_params.clear()
+                st.error(f"Google Drive connection failed: {exc}")
+
+        connected = auth_security.google_drive_oauth_connected(db_path)
+        if not connected:
+            st.info("Connect the platform backup-owner Gmail account once. Other platform users will not be asked to sign in to Google.")
+            if st.button("🔗 Connect platform Gmail to Google Drive", type="primary", key="platform_drive_oauth_connect"):
+                try:
+                    url, state = auth_security.google_drive_oauth_authorization_url()
+                    st.session_state["google_drive_oauth_state"] = state
+                    st.link_button("Continue to Google authorization", url, use_container_width=True)
+                except Exception as exc:
+                    st.error(f"Could not start Google authorization: {exc}")
+            return
+
+        st.success("Platform backup-owner Google Drive is connected.")
+        st.caption("Only encrypted .enc backup files created by this app are managed. Users and Analysts do not receive the OAuth token.")
+        if st.button("Test / upload encrypted backup now", key="platform_drive_oauth_test_upload"):
             try:
                 if auth_security.sync_recovery_codes_to_drive(db_path, username):
                     _set_security_onboarding_step(db_path, username, "drive_backup_done")
@@ -1704,7 +1737,13 @@ def _render_google_drive_backup_settings(db_path, username):
                 else:
                     st.info("No saved recovery-code backup was found for this account yet.")
             except Exception as exc:
-                st.error(f"Drive backup failed: {exc}")
+                st.error(f"Google Drive backup failed: {exc}")
+        if st.button("Disconnect platform Google Drive", key="platform_drive_oauth_disconnect"):
+            auth_security.google_drive_oauth_disconnect(db_path)
+            log_event(db_path, username, "PLATFORM_GOOGLE_DRIVE_DISCONNECTED", "Platform owner OAuth token removed from app storage.")
+            save_now()
+            st.warning("Disconnected. Existing encrypted files remain in Google Drive.")
+            st.rerun()
 
 def render_sidebar_controls(db_path, user_role):
     with st.sidebar:
