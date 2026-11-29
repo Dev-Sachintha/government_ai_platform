@@ -1140,18 +1140,13 @@ def _show_2fa_setup_tour(username):
                 st.session_state["twofa_setup_tour_step"] = idx - 1
                 st.rerun()
         with close_col:
-            if st.button("Close tour", use_container_width=True, key="twofa_tour_close"):
-                st.session_state["show_twofa_setup_tour"] = False
-                st.session_state.pop("twofa_setup_tour_step", None)
+            if st.button("↻ Restart guide", use_container_width=True, key="twofa_tour_restart"):
+                st.session_state["twofa_setup_tour_step"] = 0
                 st.rerun()
         with next_col:
-            label = "Finish ✓" if idx == len(steps) - 1 else "Next →"
-            if st.button(label, type="primary", use_container_width=True, key="twofa_tour_next"):
-                if idx == len(steps) - 1:
-                    st.session_state["show_twofa_setup_tour"] = False
-                    st.session_state.pop("twofa_setup_tour_step", None)
-                else:
-                    st.session_state["twofa_setup_tour_step"] = idx + 1
+            label = "✓ Completed" if idx == len(steps) - 1 else "Next →"
+            if st.button(label, type="primary", use_container_width=True, key="twofa_tour_next", disabled=idx == len(steps) - 1):
+                st.session_state["twofa_setup_tour_step"] = idx + 1
                 st.rerun()
 
 
