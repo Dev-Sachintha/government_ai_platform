@@ -440,6 +440,13 @@ def google_drive_oauth_complete(db_path, code, returned_state, expected_state):
     return owner_email
 
 
+def google_drive_oauth_owner_email(db_path):
+    _ensure_drive_oauth_table(db_path)
+    with sqlite3.connect(db_path) as conn:
+        row = conn.execute("SELECT owner_email FROM platform_drive_oauth WHERE id=1").fetchone()
+    return str(row[0]) if row and row[0] else ""
+
+
 def google_drive_oauth_disconnect(db_path):
     _ensure_drive_oauth_table(db_path)
     with sqlite3.connect(db_path) as conn:
