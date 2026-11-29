@@ -394,23 +394,30 @@ def google_drive_oauth_connected(db_path, username=None):
 
 
 def _ensure_drive_oauth_state_table(db_path):
-    """Persist a short-lived, one-time OAuth state across Streamlit reruns/callbacks."""
+    """Persist short-lived OAuth CSRF state and encrypted PKCE verifier across callbacks."""
     with sqlite3.connect(db_path) as conn:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS platform_drive_oauth_state (
                 id INTEGER PRIMARY KEY CHECK(id=1),
                 state_hash TEXT NOT NULL,
                 created_at REAL NOT NULL,
-                used INTEGER NOT NULL DEFAULT 0
+                used INTEGER NOT NULL DEFAULT 0,
+                code_verifier_enc BLOB
             )
         """)
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(platform_drive_oauth_state)")}
+        if "code_verifier_enc" not in columns:
+            conn.execute("ALTER TABLE platform_drive_oauth_state ADD COLUMN code_verifier_enc BLOB")
 
 
 def google_drive_oauth_authorization_url(db_path=None):
-    """Create an OAuth URL and persist only a hash of its CSRF state for 10 minutes."""
+    """Create an OAuth URL and persist hashed CSRF state plus encrypted PKCE verifier."""
     from google_auth_oauthlib.flow import Flow
     config, redirect_uri = _google_drive_oauth_config()
-    flow = Flow.from_client_config(config, scopes=GOOGLE_DRIVE_SCOPES, redirect_uri=redirect_uri)
+    flow = Flow.from_client_config(
+        config, scopes=GOOGLE_DRIVE_SCOPES, redirect_uri=redirect_uri,
+        autogenerate_code_verifier=True,
+    )
     url, state = flow.authorization_url(
         access_type="offline",
         include_granted_scopes="true",
@@ -419,18 +426,24 @@ def google_drive_oauth_authorization_url(db_path=None):
     if db_path:
         _ensure_drive_oauth_state_table(db_path)
         state_hash = hashlib.sha256(state.encode("utf-8")).hexdigest()
+        verifier = getattr(flow, "code_verifier", None)
+        if not verifier:
+            raise RuntimeError("Google OAuth PKCE verifier could not be generated.")
+        verifier_enc = _fernet().encrypt(verifier.encode("utf-8"))
         with sqlite3.connect(db_path) as conn:
             conn.execute("""
-                INSERT INTO platform_drive_oauth_state(id, state_hash, created_at, used)
-                VALUES (1, ?, ?, 0)
+                INSERT INTO platform_drive_oauth_state
+                    (id, state_hash, created_at, used, code_verifier_enc)
+                VALUES (1, ?, ?, 0, ?)
                 ON CONFLICT(id) DO UPDATE SET state_hash=excluded.state_hash,
-                    created_at=excluded.created_at, used=0
-            """, (state_hash, time.time()))
+                    created_at=excluded.created_at, used=0,
+                    code_verifier_enc=excluded.code_verifier_enc
+            """, (state_hash, time.time(), verifier_enc))
     return url, state
 
 
 def google_drive_oauth_complete(db_path, code, returned_state, expected_state=None):
-    """Validate a persisted one-time CSRF state, exchange the code, and encrypt the refresh token."""
+    """Validate one-time CSRF state, restore PKCE verifier, exchange code, and encrypt refresh token."""
     from google_auth_oauthlib.flow import Flow
     if not code or not returned_state:
         raise RuntimeError("Google OAuth state verification failed. Start the connection process again.")
@@ -439,7 +452,8 @@ def google_drive_oauth_complete(db_path, code, returned_state, expected_state=No
     with sqlite3.connect(db_path, timeout=10) as conn:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
-            "SELECT state_hash, created_at, used FROM platform_drive_oauth_state WHERE id=1"
+            """SELECT state_hash, created_at, used, code_verifier_enc
+               FROM platform_drive_oauth_state WHERE id=1"""
         ).fetchone()
         if (
             not row
@@ -447,15 +461,23 @@ def google_drive_oauth_complete(db_path, code, returned_state, expected_state=No
             or time.time() - float(row[1]) > 600
             or time.time() < float(row[1])
             or not secrets.compare_digest(str(row[0]), supplied_hash)
+            or not row[3]
         ):
             conn.rollback()
-            raise RuntimeError("Google OAuth state verification failed or expired. Start the connection process again.")
+            raise RuntimeError("Google OAuth state or PKCE verifier is missing, invalid, or expired. Start the connection process again.")
+        try:
+            code_verifier = _fernet().decrypt(bytes(row[3])).decode("utf-8")
+        except (InvalidToken, UnicodeDecodeError, RuntimeError, ValueError) as exc:
+            conn.rollback()
+            raise RuntimeError("Saved Google OAuth PKCE verifier could not be decrypted. Start the connection process again.") from exc
         conn.execute("UPDATE platform_drive_oauth_state SET used=1 WHERE id=1")
         conn.commit()
     config, redirect_uri = _google_drive_oauth_config()
     flow = Flow.from_client_config(
-        config, scopes=GOOGLE_DRIVE_SCOPES, state=str(returned_state), redirect_uri=redirect_uri
+        config, scopes=GOOGLE_DRIVE_SCOPES, state=str(returned_state),
+        redirect_uri=redirect_uri, autogenerate_code_verifier=True,
     )
+    flow.code_verifier = code_verifier
     flow.fetch_token(code=code)
     credentials = flow.credentials
     if not credentials.refresh_token:
