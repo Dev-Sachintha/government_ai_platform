@@ -103,30 +103,28 @@ never the app repo, or every save would redeploy the app. Keep the repo private:
 
 ## Encrypted Google Drive backup for 2FA recovery codes
 
-The platform stores one-way recovery-code hashes for verification and a Fernet-encrypted copy for backup. The encrypted backup is stored in a platform-managed Google Drive Shared Drive using a **Google Service Account**. Users, Analysts and Admins do not connect personal Gmail accounts and do not see a Google OAuth consent screen. Each platform account gets a separate opaque .enc filename; usernames and plaintext recovery codes are never uploaded. The encryption key remains AUTH_ENCRYPTION_KEY in Streamlit Secrets.
+The platform stores one-way hashes for recovery-code verification and a Fernet-encrypted copy for backup. For a normal personal @gmail.com account, the platform uses **one Admin-authorized Google OAuth owner connection** to that account's My Drive. Users and Analysts never authorize Google and never receive the OAuth token.
 
-### One-time Google Service Account setup
+### One-time setup
 
-1. In Google Cloud Console (https://console.cloud.google.com/), select or create a project and enable **Google Drive API**.
-2. Open **IAM & Admin → Service Accounts** and create a service account for the Government AI Platform.
-3. Create a JSON key for that service account and download it securely. Never commit this key to GitHub or share it publicly.
-4. Create or select a **Google Workspace Shared Drive** for platform backups. Add the service account's client_email as a member with **Content manager** access. Use a Shared Drive so files are owned by the organization rather than by a service account with no personal Drive storage quota.
-5. Open the Shared Drive folder that will contain the encrypted backups and copy its folder ID from the URL after /folders/.
-6. In Streamlit Cloud → Manage app → Settings → Secrets, add:
+1. In Google Cloud Console, select or create the project and enable **Google Drive API**.
+2. Configure the OAuth consent screen. While the app is in Testing, add the backup-owner Gmail address as a test user. For long-running production use, publish the OAuth app and complete any Google verification requirements that apply to the requested scopes.
+3. Create an OAuth Client ID of type **Web application**.
+4. Add the exact Streamlit app URL (for example https://YOUR-APP.streamlit.app) to **Authorized redirect URIs**. It must exactly match GOOGLE_DRIVE_OAUTH_REDIRECT_URI in Streamlit Secrets.
+5. In Streamlit Cloud → Manage app → Settings → Secrets, add the complete OAuth Web Client JSON as GOOGLE_DRIVE_OAUTH_CLIENT_JSON and the exact URL as GOOGLE_DRIVE_OAUTH_REDIRECT_URI. Never put the client secret in GitHub or chat.
+6. Sign in to the platform as Admin → **Session & System Admin** → **Platform Google Drive Backup** → **Connect platform Gmail to Google Drive**. Sign in with the backup-owner Gmail and approve the requested access.
+7. Press **Test / upload encrypted backup now** after recovery codes exist. The app creates the folder **Government AI Platform - 2FA Backups** in My Drive and verifies each uploaded file by downloading and decrypting it.
 
-~~~toml
-GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON = """{ paste the complete downloaded service-account JSON here }"""
-GOOGLE_DRIVE_BACKUP_FOLDER_ID = "your-shared-drive-folder-id"
-AUTH_ENCRYPTION_KEY = "your-existing-fernet-key"
-~~~
+### Security and operational notes
 
-Keep the JSON key and encryption key only in Streamlit Secrets. Do not paste either value into chat, source code or GitHub.
-
-7. Save the secrets and reboot the Streamlit app. Open **☁️ Google Drive Backup** while signed in and press **Test / upload encrypted backup now**. The app uploads the encrypted file, downloads it again and verifies that the recovery-code set matches before marking backup complete.
-
-After this one-time server setup, all platform users use the same service identity automatically. Each user's backup remains isolated by a non-identifying filename and encrypted payload. Login refreshes the existing backup when possible; it never generates new recovery codes. Drive failures are reported and do not silently mark the backup as complete.
-
-**Important:** Google Workspace Shared Drives are the recommended destination. A normal personal Gmail My Drive is not equivalent: service accounts do not have ordinary personal Drive storage quota, so uploads into a folder shared from a consumer Gmail account may fail with a storage/quota error. If you only have a personal Gmail account and no Workspace Shared Drive, use a dedicated OAuth owner account instead; that still avoids requiring every end user to authorize Google, but it is not the Service Account architecture described above.
+- OAuth requests only the drive.file scope (plus basic account identity scopes); the app does not request full Drive access.
+- Only app-created files and folders are managed. Each platform account gets an opaque SHA-256 filename and an encrypted .enc payload; plaintext recovery codes are never uploaded.
+- The OAuth refresh token is encrypted with the existing AUTH_ENCRYPTION_KEY before it is stored in the app database. Keep that key unchanged and back up the private persistent-data repository securely; losing the key makes the saved token and encrypted recovery backups unreadable.
+- Keep the GitHub data repository private. Restrict Admin access and enable strong Google account 2-Step Verification.
+- Disconnecting in the app removes the stored refresh token; it does not delete existing Drive backups. Revoke app access separately in Google Account → Security → Third-party apps and services.
+- Google OAuth apps left in Testing can have refresh tokens expire after seven days. For durable deployment, move the OAuth consent configuration to Production and complete verification if Google requires it. Do not assume a Testing refresh token is permanent.
+- The owner account's Google Drive quota applies. Keep sufficient free storage and periodically test recovery.
+- If the OAuth client secret or refresh token is exposed, rotate or revoke it immediately and reconnect. Never share OAuth credentials in chat or commit them to source control.
 
 ## Talking avatar (🔊 Listen)
 When you press **🔊 Listen** under an AI answer, a picture panel (`static/avatar.jpg`) pops up in the
