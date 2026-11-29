@@ -1288,6 +1288,15 @@ def _render_passkey_settings(db_path: str, username: str) -> None:
     else:
         st.success(f"{count} passkey(s) registered for this account.")
         st.caption("You can use any registered passkey after entering your account password.")
+        if st.button("➕ Register another device passkey", key="passkey_register_additional"):
+            try:
+                st.session_state[state_key] = {
+                    "options": auth_security.passkey_registration_options(db_path, username),
+                    "nonce": secrets.token_urlsafe(12),
+                }
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Could not start passkey registration: {exc}")
         with st.expander("Remove all passkeys from this account"):
             confirm_totp = st.text_input("Current 6-digit Authenticator code", max_chars=6, type="password", key="passkey_remove_totp")
             if st.button("🗑️ Remove passkeys", key="passkey_remove_button"):
