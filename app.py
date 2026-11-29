@@ -944,6 +944,9 @@ def _set_security_onboarding_step(db_path, username, column):
 
 def _security_onboarding_status(db_path, username):
     _ensure_security_onboarding(db_path, username)
+    # Ensure the staff_security table and all recovery-email columns exist
+    # before querying them (important for restored/older SQLite databases).
+    auth_security.ensure_security_table(db_path)
     with sqlite3.connect(db_path) as conn:
         row=conn.execute("SELECT recovery_codes_done,drive_backup_done,decrypt_backup_done FROM security_onboarding WHERE username=? COLLATE NOCASE",(username,)).fetchone()
         email=conn.execute("""SELECT 1 FROM staff_security WHERE username=? COLLATE NOCASE
