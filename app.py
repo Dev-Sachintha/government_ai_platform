@@ -1005,6 +1005,58 @@ def _render_staff_alternative_login():
                             st.session_state.pop("alternative_email_otp", None)
                         st.error("Invalid or expired email code.")
 
+@st.dialog("🧭 Take a Tour — Account 2FA Setup", width="large")
+def _show_2fa_setup_tour(username):
+    """Guided help for first-time authenticator enrollment."""
+    steps = [
+        ("Welcome to account protection",
+         f"This guide walks you through setting up two-factor authentication for the {username} account. Keep this page open until setup is verified.",
+         "Two-factor authentication adds a second sign-in check. You will need your authenticator app whenever you sign in."),
+        ("1. Choose an authenticator app",
+         "Open a compatible app such as Google Authenticator, Microsoft Authenticator, Apple Passwords, 1Password, Bitwarden, Authy or Aegis.",
+         "Use an authenticator app you control. Make sure your phone's date and time are set automatically so time-based codes stay in sync."),
+        ("2. Add this account using the QR code",
+         "In your authenticator app, choose Add account or Scan QR code, then scan the QR code displayed on this page. If scanning is unavailable, expand Manual setup and enter the setup key there.",
+         "The QR code and setup key are equivalent credentials. Anyone who obtains either one may be able to generate sign-in codes. Never share them or send them in a message."),
+        ("3. Verify your recovery email",
+         "Enter an email address you can access, select Send email verification code, then enter the code sent to that inbox and select Verify recovery email.",
+         "Check your Spam or Junk folder if the message does not arrive. Use an email address that is not already verified for another account."),
+        ("4. Enter the current 6-digit code",
+         "Read the current 6-digit code shown for Government AI Platform in your authenticator app. Enter it in the Verification code field and select Verify and continue.",
+         "Authenticator codes change periodically. If a code is nearly expired, wait for the next code and enter that one. Do not reuse an expired code."),
+        ("5. Finish and protect your recovery options",
+         "After verification succeeds, sign in and open Security Settings to generate your one-time recovery codes. Store them somewhere private and configure your encrypted backup if you use Google Drive.",
+         "Do not share recovery codes, setup keys or QR codes. Keep a secure backup so you can recover access if you lose your authenticator device.")
+    ]
+    idx = max(0, min(int(st.session_state.get("twofa_setup_tour_step", 0)), len(steps) - 1))
+    title, description, tip = steps[idx]
+    st.caption(f"Step {idx + 1} of {len(steps)}")
+    st.progress((idx + 1) / len(steps))
+    st.subheader(title)
+    st.write(description)
+    st.info("💡 " + tip)
+    st.divider()
+    back_col, close_col, next_col = st.columns(3)
+    with back_col:
+        if st.button("← Back", disabled=idx == 0, use_container_width=True, key="twofa_tour_back"):
+            st.session_state["twofa_setup_tour_step"] = idx - 1
+            st.rerun()
+    with close_col:
+        if st.button("Close tour", use_container_width=True, key="twofa_tour_close"):
+            st.session_state["show_twofa_setup_tour"] = False
+            st.session_state.pop("twofa_setup_tour_step", None)
+            st.rerun()
+    with next_col:
+        label = "Finish ✓" if idx == len(steps) - 1 else "Next →"
+        if st.button(label, type="primary", use_container_width=True, key="twofa_tour_next"):
+            if idx == len(steps) - 1:
+                st.session_state["show_twofa_setup_tour"] = False
+                st.session_state.pop("twofa_setup_tour_step", None)
+            else:
+                st.session_state["twofa_setup_tour_step"] = idx + 1
+            st.rerun()
+
+
 def check_password():
     if st.session_state.get("auth_timeout_expired", False):
         st.warning("⚠️ Your session expired due to inactivity. Please log in again.")
@@ -1089,6 +1141,12 @@ def check_password():
             return False
         st.subheader("🔐 Account two-factor verification")
         if pending["mode"] == "enroll":
+            if st.button("🧭 Take a Tour", use_container_width=True, key="twofa_setup_take_tour"):
+                st.session_state["twofa_setup_tour_step"] = 0
+                st.session_state["show_twofa_setup_tour"] = True
+                st.rerun()
+            if st.session_state.get("show_twofa_setup_tour"):
+                _show_2fa_setup_tour(username)
             secret = st.session_state.get("staff_2fa_secret_pending", "")
             st.info("Set up a time-based authenticator (TOTP). Compatible apps include Google Authenticator, Microsoft Authenticator, Apple Passwords, 1Password, Bitwarden, Authy and Aegis.")
             st.markdown("**Account:** " + username)
