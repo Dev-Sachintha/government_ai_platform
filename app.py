@@ -1007,34 +1007,129 @@ def _render_staff_alternative_login():
 
 @st.dialog("🧭 Take a Tour — Account 2FA Setup", width="large")
 def _show_2fa_setup_tour(username):
-    """Guided help for first-time authenticator enrollment."""
+    """Automatic talking-avatar guide with contextual explanations for enrollment controls."""
     steps = [
         ("Welcome to account protection",
          f"This guide walks you through setting up two-factor authentication for the {username} account. Keep this page open until setup is verified.",
-         "Two-factor authentication adds a second sign-in check. You will need your authenticator app whenever you sign in."),
+         "Two-factor authentication adds a second sign-in check. You will need your authenticator app whenever you sign in.",
+         "Welcome. I am Ravana, your account security guide. I will explain each part of setting up two-factor authentication. You can select any option on this page and I will explain what it does."),
         ("1. Choose an authenticator app",
          "Open a compatible app such as Google Authenticator, Microsoft Authenticator, Apple Passwords, 1Password, Bitwarden, Authy or Aegis.",
-         "Use an authenticator app you control. Make sure your phone's date and time are set automatically so time-based codes stay in sync."),
+         "Use an authenticator app you control. Make sure your phone's date and time are set automatically so time-based codes stay in sync.",
+         "First, choose an authenticator app that you trust. Open it on your phone and get ready to add a new account. Set your phone's date and time to automatic so the six digit codes remain synchronized."),
         ("2. Add this account using the QR code",
          "In your authenticator app, choose Add account or Scan QR code, then scan the QR code displayed on this page. If scanning is unavailable, expand Manual setup and enter the setup key there.",
-         "The QR code and setup key are equivalent credentials. Anyone who obtains either one may be able to generate sign-in codes. Never share them or send them in a message."),
+         "The QR code and setup key are equivalent credentials. Anyone who obtains either one may be able to generate sign-in codes. Never share them or send them in a message.",
+         "Now scan the QR code with your authenticator app. If you cannot scan it, open Manual setup and enter the secret key manually. Keep both the QR code and secret key private. Anyone who gets them may be able to generate your verification codes."),
         ("3. Verify your recovery email",
          "Enter an email address you can access, select Send email verification code, then enter the code sent to that inbox and select Verify recovery email.",
-         "Check your Spam or Junk folder if the message does not arrive. Use an email address that is not already verified for another account."),
+         "Check your Spam or Junk folder if the message does not arrive. Use an email address that is not already verified for another account.",
+         "Next, enter a recovery email address that you can access. Select Send email verification code. Check your inbox and spam folder, then enter the code you receive and select Verify recovery email. This email can help you recover account access."),
         ("4. Enter the current 6-digit code",
          "Read the current 6-digit code shown for Government AI Platform in your authenticator app. Enter it in the Verification code field and select Verify and continue.",
-         "Authenticator codes change periodically. If a code is nearly expired, wait for the next code and enter that one. Do not reuse an expired code."),
+         "Authenticator codes change periodically. If a code is nearly expired, wait for the next code and enter that one. Do not reuse an expired code.",
+         "Open your authenticator app and find the Government AI Platform entry. Enter its current six digit code in the verification field, then select Verify and continue. If the code is about to expire, wait for the next one."),
         ("5. Finish and protect your recovery options",
          "After verification succeeds, sign in and open Security Settings to generate your one-time recovery codes. Store them somewhere private and configure your encrypted backup if you use Google Drive.",
-         "Do not share recovery codes, setup keys or QR codes. Keep a secure backup so you can recover access if you lose your authenticator device.")
+         "Do not share recovery codes, setup keys or QR codes. Keep a secure backup so you can recover access if you lose your authenticator device.",
+         "Your authenticator setup is complete after the code is accepted. Once you sign in, open Security Settings and generate your one time recovery codes. Store them securely. Never share your recovery codes, QR code or setup key.")
     ]
     idx = max(0, min(int(st.session_state.get("twofa_setup_tour_step", 0)), len(steps) - 1))
-    title, description, tip = steps[idx]
+    title, description, tip, speech = steps[idx]
     st.caption(f"Step {idx + 1} of {len(steps)}")
     st.progress((idx + 1) / len(steps))
     st.subheader(title)
     st.write(description)
     st.info("💡 " + tip)
+
+    # The iframe uses the same Ravana avatar engine as the platform's Listen feature.
+    # It speaks the current step automatically and watches the parent Streamlit page
+    # for clicks/focus on enrollment controls so each option receives its own explanation.
+    speech_json = json.dumps(speech)
+    avatar_script = AVATAR_JS
+    tour_html = (
+        "<!doctype html><html><head><meta charset='utf-8'></head><body>"
+        "<div style='display:flex;gap:8px;align-items:center;flex-wrap:wrap'>"
+        "<button id='twofaReplay' type='button' style='border:0;border-radius:22px;padding:9px 15px;background:#5146d8;color:white;font-weight:700;cursor:pointer'>🔊 Replay Ravana</button>"
+        "<button id='twofaStop' type='button' style='border:1px solid #cbd5e1;border-radius:22px;padding:9px 15px;background:#fff;color:#24324b;font-weight:600;cursor:pointer'>⏹ Stop Speaking</button>"
+        "<span id='twofaVoiceStatus' role='status' style='font:12px Arial,sans-serif;color:#5265dc'>Ravana is preparing your guide…</span></div>"
+        "<div id='twofaAvatarHint' style='font:12px Arial,sans-serif;color:#64748b;margin-top:6px'>Ravana will explain this step and the options you select.</div>"
+        "<script>" + avatar_script + r"""
+        (function(){
+          const P=(function(){try{return window.parent&&window.parent.document?window.parent:window;}catch(e){return window;}})();
+          const currentStep=__TWOFA_SPEECH__;
+          const status=document.getElementById('twofaVoiceStatus');
+          try {
+            P.__govAvatarSrc='https://raw.githubusercontent.com/Dev-Sachintha/government_ai_platform/main/static/avatar.jpg';
+          } catch(e) {}
+          function avatar(){try{return getAvatar();}catch(e){return null;}}
+          function stopSpeech(){
+            try{P.__govSession=(P.__govSession||0)+1;P.speechSynthesis.cancel();}catch(e){}
+            const a=avatar();if(a)a.stop();
+            status.textContent='Speech stopped.';
+          }
+          function speak(message){
+            if(!message)return;
+            try{
+              if(!P.speechSynthesis||!P.SpeechSynthesisUtterance){status.textContent='Speech is not supported in this browser.';return;}
+              P.__govSession=(P.__govSession||0)+1;
+              const session=P.__govSession;
+              P.speechSynthesis.cancel();
+              const a=avatar();if(a)a.start();
+              const u=new P.SpeechSynthesisUtterance(message);
+              u.lang='en-US';u.rate=0.94;u.pitch=0.96;
+              u.onboundary=function(){if(session===(P.__govSession||0)&&a)a.pulse();};
+              u.onend=function(){if(session===(P.__govSession||0)){if(a)a.stop();status.textContent='Ravana is ready to explain another option.';}};
+              u.onerror=function(){if(session===(P.__govSession||0)){if(a)a.stop();status.textContent='Speech could not start. Press Replay Ravana.';}};
+              P.speechSynthesis.speak(u);
+              status.textContent='☁️ Ravana is speaking…';
+            }catch(e){status.textContent='Press Replay Ravana to hear this explanation.';}
+          }
+          const explanations=[
+            {match:/manual setup/i,text:'Manual setup is for when you cannot scan the QR code. Expand this section, then copy the setup key into the authenticator app using its enter a setup key option. Keep the key secret.'},
+            {match:/send email verification code/i,text:'This sends a one time verification code to the recovery email address you entered. Check your inbox and spam folder. The email is not verified until you enter the received code and choose Verify recovery email.'},
+            {match:/verify recovery email/i,text:'This checks the code sent to your recovery email. Enter the latest six digit email code. If it has expired, request a new one.'},
+            {match:/verify and continue/i,text:'This submits the current authenticator code to confirm that the app was connected correctly. Enter the current six digit code, not the email code. Successful verification completes two factor setup.'},
+            {match:/take a tour/i,text:'You have opened the guided tour. Ravana will explain the setup step by step. Use Next and Back to move through the guide.'},
+            {match:/next/i,text:'Moving to the next setup instruction. Ravana will explain the next step now.'},
+            {match:/back/i,text:'Returning to the previous setup instruction. Ravana will explain it again.'},
+            {match:/close tour/i,text:'Closing the guided tour. Your setup information remains on the page.'}
+          ];
+          function explainControl(el){
+            if(!el)return;
+            const label=((el.innerText||el.textContent||el.getAttribute('aria-label')||el.getAttribute('placeholder')||'')+'').trim().replace(/\s+/g,' ');
+            if(!label)return;
+            for(const item of explanations){if(item.match.test(label)){speak(item.text);return;}}
+            if(el.matches('input,textarea')){
+              const ph=(el.getAttribute('placeholder')||'').toLowerCase();
+              const aria=(el.getAttribute('aria-label')||'').toLowerCase();
+              const around=((el.parentElement&&el.parentElement.innerText)||'').toLowerCase();
+              if(/email/.test(ph+' '+aria+' '+around)){speak('Enter an email address that you can open. We will send a one time verification code to this address.');return;}
+              if(/verification|six digit|6-digit|code/.test(ph+' '+aria+' '+around)){speak('Enter the current six digit code displayed in your authenticator app. Do not enter your recovery email code here.');return;}
+            }
+          }
+          // Install one delegated listener on the Streamlit parent page. It survives
+          // iframe rerenders and avoids adding duplicate listeners on every tour step.
+          if(!P.__govTwoFaTourListeners){
+            P.__govTwoFaTourListeners=true;
+            P.document.addEventListener('click',function(ev){
+              const el=ev.target&&ev.target.closest?ev.target.closest('button,[role="button"],summary'):null;
+              if(el)explainControl(el);
+            },true);
+            P.document.addEventListener('focusin',function(ev){
+              const el=ev.target;
+              if(el&&el.matches&&el.matches('input,textarea'))explainControl(el);
+            },true);
+          }
+          document.getElementById('twofaReplay').addEventListener('click',function(){speak(currentStep);});
+          document.getElementById('twofaStop').addEventListener('click',stopSpeech);
+          // Automatically narrate this step after the tour iframe is ready.
+          setTimeout(function(){speak(currentStep);},350);
+        })();
+        </script></body></html>"
+    ).replace("__TWOFA_SPEECH__", speech_json)
+    components.html(tour_html, height=118, scrolling=False)
+
     st.divider()
     back_col, close_col, next_col = st.columns(3)
     with back_col:
