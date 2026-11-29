@@ -163,8 +163,15 @@ function getAvatar() {
     pulse: function () { lastBoundary = host.performance.now(); },
     stop: function () {
       speaking = false;
-      wrap.style.opacity = '0'; wrap.style.transform = 'translateY(24px) scale(.96)';
-      hideTimer = host.setTimeout(function () { wrap.style.display = 'none'; }, 350);
+      if (mount) {
+        // In the 2FA guide, keep Ravana visible inside the tour card while idle.
+        wrap.style.display = 'block';
+        wrap.style.opacity = '1';
+        wrap.style.transform = 'none';
+      } else {
+        wrap.style.opacity = '0'; wrap.style.transform = 'translateY(24px) scale(.96)';
+        hideTimer = host.setTimeout(function () { wrap.style.display = 'none'; }, 350);
+      }
     },
     onUserStop: null
   };
