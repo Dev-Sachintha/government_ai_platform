@@ -1725,7 +1725,8 @@ def _render_google_drive_backup_settings(db_path, username):
                     st.error(f"Could not start Google authorization: {exc}")
             return
 
-        st.success("Platform backup-owner Google Drive is connected.")
+        owner_email = auth_security.google_drive_oauth_owner_email(db_path)
+        st.success("Platform backup-owner Google Drive is connected." + (f" ({owner_email})" if owner_email else ""))
         st.caption("Only encrypted .enc backup files created by this app are managed. Users and Analysts do not receive the OAuth token.")
         if st.button("Test / upload encrypted backup now", key="platform_drive_oauth_test_upload"):
             try:
