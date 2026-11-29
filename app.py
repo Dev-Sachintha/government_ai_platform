@@ -1280,6 +1280,9 @@ def check_password():
                         # The encryption key must exist before an enrollment is offered.
                         auth_security._fernet()
                         st.session_state["staff_2fa_secret_pending"] = secret
+                        # A new enrollment must not reuse an email/code verified in an older session.
+                        st.session_state.pop("staff_enroll_email_pending", None)
+                        st.session_state.pop("staff_enroll_email_verified", None)
                         st.session_state["staff_2fa_pending"] = {"username": user, "role": role, "mode": "enroll"}
                 except Exception as exc:
                     st.session_state["auth_error"] = True
@@ -1356,9 +1359,12 @@ def check_password():
                 elif not auth_security.is_recovery_email_available("database.db", setup_email, username):
                     st.error("This recovery email is already verified for another account. Use a different email address.")
                 else:
+                    # Starting a fresh email challenge invalidates any older verified/pending challenge.
+                    st.session_state.pop("staff_enroll_email_verified", None)
+                    st.session_state.pop("staff_enroll_email_pending", None)
                     email_code = f"{secrets.randbelow(1000000):06d}"
                     if auth_security.send_recovery_email_code(setup_email, email_code):
-                        st.session_state["staff_enroll_email_pending"] = {"email": setup_email, "digest": _email_code_digest(setup_email, email_code), "expires": time.time() + 600, "username": username}
+                        st.session_state["staff_enroll_email_pending"] = {"email": setup_email, "digest": _email_code_digest(setup_email, email_code), "expires": time.time() + 600, "username": username, "attempts": 0}
                         st.success("Verification code sent. Check your inbox and spam folder.")
                     else:
                         st.error("Email could not be sent. Configure SMTP settings in Streamlit Cloud Secrets.")
@@ -1368,7 +1374,10 @@ def check_password():
                     email_code_input = st.text_input("Email verification code", max_chars=6, placeholder="000000")
                     verify_email = st.form_submit_button("Verify recovery email")
                 if verify_email:
-                    if len(email_code_input.strip()) == 6 and hmac.compare_digest(_email_code_digest(email_pending["email"], email_code_input.strip()), email_pending["digest"]):
+                    if (len(email_code_input.strip()) == 6 and email_code_input.strip().isdigit()
+                            and time.time() <= email_pending.get("expires", 0)
+                            and email_pending.get("attempts", 0) < 5
+                            and hmac.compare_digest(_email_code_digest(email_pending["email"], email_code_input.strip()), email_pending["digest"])):
                         if not auth_security.is_recovery_email_available("database.db", email_pending["email"], username):
                             st.error("This recovery email is already verified for another account. Enter a different email address.")
                             st.stop()
@@ -1377,7 +1386,12 @@ def check_password():
                         st.success("Recovery email verified.")
                         st.rerun()
                     else:
-                        st.error("Invalid email verification code.")
+                        email_pending["attempts"] = email_pending.get("attempts", 0) + 1
+                        if email_pending["attempts"] >= 5:
+                            st.session_state.pop("staff_enroll_email_pending", None)
+                            st.error("Too many incorrect email codes. Request a new verification code.")
+                        else:
+                            st.error("Email verification code is incorrect. Enter the latest 6-digit code sent to this email.")
             elif email_pending and time.time() > email_pending.get("expires", 0):
                 st.session_state.pop("staff_enroll_email_pending", None)
                 st.warning("Email code expired. Send a new one.")
@@ -1404,7 +1418,8 @@ def check_password():
             st.write(f"Set up Authenticator 2FA for **{username}** using the 6-digit code.")
         is_backup_method = verification_method in ("Backup Code", drive_backup_method)
         code_max = 8 if is_backup_method else 10
-        code_label = "8-digit recovery code" if is_backup_method else "Verification code"
+        code_label = ("8-digit recovery code" if is_backup_method else
+                      "Authenticator app 6-digit code" if pending["mode"] == "enroll" else "6-digit authenticator code")
         with st.form("staff_2fa_form"):
             code = st.text_input(code_label, max_chars=code_max, placeholder="00000000" if is_backup_method else "000000")
             submitted = st.form_submit_button("Verify and continue", type="primary")
@@ -1450,6 +1465,8 @@ def check_password():
                     st.error(f"Encrypted Google Drive backup verification failed: {drive_backup_error}")
                 elif totp_status == "already_used":
                     st.error("This authenticator code has already been used. Wait for the next 30-second code and submit it once.")
+                elif pending["mode"] == "enroll":
+                    st.error("Authenticator code was not accepted. Enter the current 6-digit code from the authenticator app linked to this account — not the email verification code.")
                 else:
                     st.error("Invalid or expired verification code. Check the selected method and code, then try again.")
                 if attempts >= 3:
