@@ -953,7 +953,7 @@ def _security_onboarding_status(db_path, username):
             AND enabled=1 AND recovery_email_verified=1 AND trim(recovery_email)<>''""",(username,)).fetchone()
     with sqlite3.connect(db_path) as conn:
         required_row=conn.execute("SELECT required FROM security_onboarding WHERE username=? COLLATE NOCASE",(username,)).fetchone()
-    return {"required":bool(required_row and required_row[0]),"codes":bool(row and row[0]),"email":bool(email),"drive":bool(row and row[1]),"decrypt":bool(row and row[2])}
+    return {"required":bool(required_row and required_row[0]),"codes":bool(row and row[0]),"email":bool(email),"drive":bool(row and row[1]) and auth_security.google_drive_oauth_connected(db_path),"decrypt":bool(row and row[2])}
 
 
 def _render_security_onboarding(db_path, username):
@@ -1569,7 +1569,7 @@ def _render_staff_recovery_management(db_path, username):
                             _set_security_onboarding_step(db_path,username,"drive_backup_done")
                             st.success("Verified: encrypted backup uploaded, downloaded and verified")
                         else:
-                            st.warning("The encrypted local backup is valid, but the platform Google Drive Service Account backup was not verified.")
+                            st.warning("The encrypted local backup is valid, but the Platform Admin Google Drive backup was not verified. Ask the Platform Admin to connect Google Drive and retry.")
                     except Exception as exc:
                         st.warning(f"Codes were generated, but Google Drive backup failed: {exc}")
                     log_event(db_path, username, "STAFF_RECOVERY_CODES_REGENERATED", "10 one-time recovery codes generated after TOTP verification.")
