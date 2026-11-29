@@ -889,6 +889,7 @@ def _finish_staff_login(username: str, role: str) -> None:
     # generates new codes and never uploads plaintext.
     try:
         if auth_security.sync_recovery_codes_to_drive("database.db", username):
+            _ensure_security_onboarding("database.db", username)
             _set_security_onboarding_step("database.db",username,"drive_backup_done")
             save_now()
             log_event("database.db", username, "STAFF_RECOVERY_CODES_DRIVE_SYNC", "Encrypted backup refreshed after successful login.")
