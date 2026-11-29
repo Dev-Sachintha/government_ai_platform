@@ -938,3 +938,215 @@ def consume_drive_backup_code(db_path, username, code):
     """Serialize remote recovery-code consumption to prevent simultaneous reuse."""
     with _drive_recovery_lock:
         return _consume_drive_backup_code_locked(db_path, username, code)
+
+
+# Passkey / WebAuthn support (Face ID, Android biometrics, Windows Hello).
+def _passkey_config():
+    rp_id = _setting("PASSKEY_RP_ID").strip().lower()
+    origin = _setting("PASSKEY_ORIGIN").strip().rstrip("/")
+    rp_name = _setting("PASSKEY_RP_NAME", "Government AI Platform").strip()
+    if not rp_id or not origin:
+        raise RuntimeError("Configure PASSKEY_RP_ID and PASSKEY_ORIGIN in Streamlit Secrets.")
+    from urllib.parse import urlparse
+    parsed = urlparse(origin)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.hostname.lower() != rp_id:
+        raise RuntimeError("PASSKEY_ORIGIN must be the HTTPS origin for PASSKEY_RP_ID.")
+    return rp_id, origin, rp_name
+
+
+def ensure_passkey_tables(db_path):
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS staff_passkeys (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL COLLATE NOCASE,
+                credential_id BLOB NOT NULL UNIQUE,
+                public_key BLOB NOT NULL,
+                sign_count INTEGER NOT NULL DEFAULT 0,
+                transports TEXT NOT NULL DEFAULT '[]',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                last_used_at TEXT
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_staff_passkeys_user ON staff_passkeys(username)")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS staff_passkey_challenges (
+                username TEXT PRIMARY KEY COLLATE NOCASE,
+                challenge TEXT NOT NULL,
+                purpose TEXT NOT NULL,
+                created_at REAL NOT NULL
+            )
+        """)
+
+
+def passkey_enabled(db_path, username):
+    ensure_passkey_tables(db_path)
+    with sqlite3.connect(db_path) as conn:
+        return conn.execute(
+            "SELECT 1 FROM staff_passkeys WHERE username=? COLLATE NOCASE LIMIT 1",
+            (username,),
+        ).fetchone() is not None
+
+
+def passkey_count(db_path, username):
+    ensure_passkey_tables(db_path)
+    with sqlite3.connect(db_path) as conn:
+        return int(conn.execute(
+            "SELECT COUNT(*) FROM staff_passkeys WHERE username=? COLLATE NOCASE",
+            (username,),
+        ).fetchone()[0])
+
+
+def _passkey_save_challenge(db_path, username, challenge, purpose):
+    ensure_passkey_tables(db_path)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            """INSERT INTO staff_passkey_challenges(username,challenge,purpose,created_at)
+               VALUES(?,?,?,?) ON CONFLICT(username) DO UPDATE SET
+               challenge=excluded.challenge,purpose=excluded.purpose,created_at=excluded.created_at""",
+            (username, challenge, purpose, time.time()),
+        )
+
+
+def _passkey_take_challenge(db_path, username, purpose):
+    ensure_passkey_tables(db_path)
+    with sqlite3.connect(db_path, timeout=10) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT challenge,created_at,purpose FROM staff_passkey_challenges WHERE username=? COLLATE NOCASE",
+            (username,),
+        ).fetchone()
+        if not row or row[2] != purpose or time.time() - float(row[1]) > 300 or time.time() < float(row[1]):
+            conn.execute("DELETE FROM staff_passkey_challenges WHERE username=? COLLATE NOCASE", (username,))
+            conn.commit()
+            return None
+        conn.execute("DELETE FROM staff_passkey_challenges WHERE username=? COLLATE NOCASE", (username,))
+        conn.commit()
+        return row[0]
+
+
+def passkey_registration_options(db_path, username):
+    import json
+    from webauthn import generate_registration_options
+    from webauthn.helpers import options_to_json
+    from webauthn.helpers.structs import (
+        AuthenticatorSelectionCriteria, ResidentKeyRequirement, UserVerificationRequirement,
+    )
+    rp_id, _origin, rp_name = _passkey_config()
+    options = generate_registration_options(
+        rp_id=rp_id,
+        rp_name=rp_name,
+        user_id=hashlib.sha256(str(username).casefold().encode("utf-8")).digest(),
+        user_name=str(username),
+        user_display_name=str(username),
+        authenticator_selection=AuthenticatorSelectionCriteria(
+            resident_key=ResidentKeyRequirement.PREFERRED,
+            user_verification=UserVerificationRequirement.REQUIRED,
+        ),
+        exclude_credentials=[],
+    )
+    _passkey_save_challenge(db_path, username, __import__("base64").urlsafe_b64encode(options.challenge).decode("ascii").rstrip("="), "register")
+    return options_to_json(options)
+
+
+def passkey_finish_registration(db_path, username, credential_json):
+    import json, base64
+    from webauthn import verify_registration_response
+    from webauthn.helpers import base64url_to_bytes
+    _rp_id, origin, _rp_name = _passkey_config()
+    challenge_text = _passkey_take_challenge(db_path, username, "register")
+    if not challenge_text:
+        raise RuntimeError("Passkey registration challenge expired. Start again.")
+    expected_challenge = base64.urlsafe_b64decode(challenge_text + "=" * (-len(challenge_text) % 4))
+    try:
+        credential = json.loads(credential_json) if isinstance(credential_json, str) else credential_json
+        verification = verify_registration_response(
+            credential=credential,
+            expected_challenge=expected_challenge,
+            expected_rp_id=_rp_id,
+            expected_origin=origin,
+            require_user_verification=True,
+        )
+        transports = credential.get("response", {}).get("transports", [])
+        with sqlite3.connect(db_path) as conn:
+            conn.execute(
+                """INSERT INTO staff_passkeys(username,credential_id,public_key,sign_count,transports)
+                   VALUES(?,?,?,?,?)""",
+                (username, verification.credential_id, verification.credential_public_key,
+                 verification.sign_count, json.dumps(transports[:8])),
+            )
+        return True
+    except Exception as exc:
+        logging.warning("Passkey registration failed: %s", type(exc).__name__)
+        raise RuntimeError("Passkey registration could not be verified. Try again on this device.") from exc
+
+
+def passkey_authentication_options(db_path, username):
+    from webauthn import generate_authentication_options
+    from webauthn.helpers import options_to_json
+    from webauthn.helpers.structs import PublicKeyCredentialDescriptor, UserVerificationRequirement
+    rp_id, _origin, _rp_name = _passkey_config()
+    ensure_passkey_tables(db_path)
+    with sqlite3.connect(db_path) as conn:
+        rows = conn.execute(
+            "SELECT credential_id FROM staff_passkeys WHERE username=? COLLATE NOCASE",
+            (username,),
+        ).fetchall()
+    if not rows:
+        raise RuntimeError("No passkey is registered for this account.")
+    options = generate_authentication_options(
+        rp_id=rp_id,
+        allow_credentials=[PublicKeyCredentialDescriptor(id=bytes(row[0])) for row in rows],
+        user_verification=UserVerificationRequirement.REQUIRED,
+    )
+    challenge = __import__("base64").urlsafe_b64encode(options.challenge).decode("ascii").rstrip("=")
+    _passkey_save_challenge(db_path, username, challenge, "authenticate")
+    return options_to_json(options)
+
+
+def passkey_finish_authentication(db_path, username, credential_json):
+    import json
+    from webauthn import verify_authentication_response
+    _rp_id, origin, _rp_name = _passkey_config()
+    challenge_text = _passkey_take_challenge(db_path, username, "authenticate")
+    if not challenge_text:
+        raise RuntimeError("Passkey sign-in challenge expired. Start again.")
+    import base64
+    expected_challenge = base64.urlsafe_b64decode(challenge_text + "=" * (-len(challenge_text) % 4))
+    try:
+        credential = json.loads(credential_json) if isinstance(credential_json, str) else credential_json
+        raw_id = __import__("base64").urlsafe_b64decode(credential.get("rawId", "") + "=" * (-len(credential.get("rawId", "")) % 4))
+        ensure_passkey_tables(db_path)
+        with sqlite3.connect(db_path) as conn:
+            row = conn.execute(
+                """SELECT id,public_key,sign_count FROM staff_passkeys
+                   WHERE username=? COLLATE NOCASE AND credential_id=?""",
+                (username, raw_id),
+            ).fetchone()
+        if not row:
+            raise ValueError("Credential is not registered to this account.")
+        verification = verify_authentication_response(
+            credential=credential,
+            expected_challenge=expected_challenge,
+            expected_rp_id=_rp_id,
+            expected_origin=origin,
+            credential_public_key=bytes(row[1]),
+            credential_current_sign_count=int(row[2]),
+            require_user_verification=True,
+        )
+        with sqlite3.connect(db_path) as conn:
+            conn.execute(
+                "UPDATE staff_passkeys SET sign_count=?,last_used_at=CURRENT_TIMESTAMP WHERE id=?",
+                (verification.new_sign_count, row[0]),
+            )
+        return True
+    except Exception as exc:
+        logging.warning("Passkey authentication failed: %s", type(exc).__name__)
+        raise RuntimeError("Passkey verification failed. Use your Authenticator app instead.") from exc
+
+
+def remove_passkeys(db_path, username):
+    ensure_passkey_tables(db_path)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("DELETE FROM staff_passkeys WHERE username=? COLLATE NOCASE", (username,))
+        conn.execute("DELETE FROM staff_passkey_challenges WHERE username=? COLLATE NOCASE", (username,))
