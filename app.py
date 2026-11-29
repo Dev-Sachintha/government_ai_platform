@@ -19,6 +19,10 @@ import auth_security
 import ui_theme
 from streamlit_autorefresh import st_autorefresh
 
+PASSKEY_COMPONENT = components.declare_component(
+    "govai_passkey", path=os.path.join(os.path.dirname(__file__), "passkey_component")
+)
+
 from db_utils import init_db, is_safe_select, log_event, update_user_presence, remove_user_presence
 from validation_utils import validate_and_restore_sqlite
 import library
@@ -1257,6 +1261,66 @@ def _show_2fa_setup_tour(username):
                 st.rerun()
 
 
+
+
+def _render_passkey_settings(db_path: str, username: str) -> None:
+    st.subheader("🔑 Passkey / Face ID")
+    st.caption("Register a device passkey. Depending on your device, the browser can use Apple Face ID, Android fingerprint/face unlock, Windows Hello or a device PIN. Your biometric data stays with your device.")
+    try:
+        count = auth_security.passkey_count(db_path, username)
+        auth_security._passkey_config()
+    except Exception as exc:
+        st.warning(f"Passkeys are not configured yet. Add PASSKEY_RP_ID and PASSKEY_ORIGIN to Streamlit Secrets. ({exc})")
+        return
+
+    state_key = f"passkey_register:{username.casefold()}"
+    if count == 0:
+        if st.button("➕ Register Face ID / Passkey on this device", type="primary", key="passkey_register_start"):
+            try:
+                st.session_state[state_key] = {
+                    "options": auth_security.passkey_registration_options(db_path, username),
+                    "nonce": secrets.token_urlsafe(12),
+                }
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Could not start passkey registration: {exc}")
+        st.info("Keep your Authenticator app enabled as a fallback. Register the passkey on a device you control.")
+    else:
+        st.success(f"{count} passkey(s) registered for this account.")
+        st.caption("You can use any registered passkey after entering your account password.")
+        with st.expander("Remove all passkeys from this account"):
+            confirm_totp = st.text_input("Current 6-digit Authenticator code", max_chars=6, type="password", key="passkey_remove_totp")
+            if st.button("🗑️ Remove passkeys", key="passkey_remove_button"):
+                if not (confirm_totp.isdigit() and len(confirm_totp) == 6):
+                    st.error("Enter a current 6-digit Authenticator code.")
+                elif not auth_security.verify_totp_detailed(db_path, username, confirm_totp) == "valid":
+                    st.error("Authenticator code is invalid or already used.")
+                else:
+                    auth_security.remove_passkeys(db_path, username)
+                    log_event(db_path, username, "PASSKEYS_REMOVED", "All account passkeys removed after TOTP re-verification.")
+                    save_now()
+                    st.success("Passkeys removed. Authenticator sign-in remains enabled.")
+                    st.rerun()
+
+    pending = st.session_state.get(state_key)
+    if pending:
+        result = PASSKEY_COMPONENT(
+            action="register", options_json=pending["options"], nonce=pending["nonce"],
+            key=f"passkey_register_component_{pending['nonce']}",
+        )
+        if isinstance(result, dict) and result.get("action") == "register" and result.get("nonce") == pending["nonce"]:
+            try:
+                auth_security.passkey_finish_registration(db_path, username, result.get("credential"))
+                st.session_state.pop(state_key, None)
+                log_event(db_path, username, "PASSKEY_REGISTERED", "A device passkey was registered.")
+                save_now()
+                st.success("Passkey registered successfully.")
+                st.rerun()
+            except Exception as exc:
+                st.session_state.pop(state_key, None)
+                st.error(str(exc))
+
+
 def check_password():
     if st.session_state.get("auth_timeout_expired", False):
         st.warning("⚠️ Your session expired due to inactivity. Please log in again.")
@@ -1416,6 +1480,8 @@ def check_password():
         drive_backup_method = "Encrypted recovery-code backup (Google Drive)"
         if pending["mode"] == "verify":
             verification_options = ["Authenticator app", "Backup Code", drive_backup_method]
+            if auth_security.passkey_enabled("database.db", username):
+                verification_options.append("Passkey / Face ID")
             verification_method = st.radio(
                 "Choose a verification method",
                 verification_options,
@@ -1431,6 +1497,46 @@ def check_password():
                 )
         else:
             st.write(f"Set up Authenticator 2FA for **{username}** using the 6-digit code.")
+        if verification_method == "Passkey / Face ID":
+            passkey_state_key = f"passkey_login:{username.casefold()}"
+            passkey_pending = st.session_state.get(passkey_state_key)
+            if not passkey_pending:
+                try:
+                    passkey_pending = {
+                        "options": auth_security.passkey_authentication_options("database.db", username),
+                        "nonce": secrets.token_urlsafe(12),
+                    }
+                    st.session_state[passkey_state_key] = passkey_pending
+                except Exception as exc:
+                    st.error(f"Could not start passkey verification: {exc}")
+                    return False
+            result = PASSKEY_COMPONENT(
+                action="authenticate", options_json=passkey_pending["options"], nonce=passkey_pending["nonce"],
+                key=f"passkey_login_component_{passkey_pending['nonce']}",
+            )
+            if isinstance(result, dict) and result.get("action") == "authenticate" and result.get("nonce") == passkey_pending["nonce"]:
+                st.session_state.pop(passkey_state_key, None)
+                try:
+                    valid_passkey = auth_security.passkey_finish_authentication("database.db", username, result.get("credential"))
+                except Exception as exc:
+                    valid_passkey = False
+                    st.error(str(exc))
+                if valid_passkey:
+                    _clear_login_guard("database.db", otp_guard_key)
+                    _finish_staff_login(username, role)
+                    log_event("database.db", username, "LOGIN_PASSKEY", "Signed in using a verified WebAuthn passkey.")
+                    st.rerun()
+                else:
+                    attempts, newly_blocked = _record_login_failure("database.db", otp_guard_key, otp_guard_type)
+                    if attempts >= 3 or newly_blocked:
+                        auth_security.send_security_alert("Repeated failed passkey verification", username, f"Failed passkey attempts: {attempts}.")
+            if st.button("Cancel sign-in", key="cancel_passkey_signin"):
+                st.session_state.pop(passkey_state_key, None)
+                st.session_state.pop("staff_2fa_pending", None)
+                st.session_state.pop("login_password", None)
+                st.rerun()
+            return False
+
         is_backup_method = verification_method in ("Backup Code", drive_backup_method)
         code_max = 8 if is_backup_method else 10
         code_label = ("8-digit recovery code" if is_backup_method else
@@ -2758,6 +2864,7 @@ def main():
         _show_staff_recovery_codes()
         _render_staff_recovery_management(db_path, username)
         _render_staff_recovery_email_setup(db_path, username)
+        _render_passkey_settings(db_path, username)
         _render_download_encrypted_recovery_backup(db_path, username)
         _render_account_decrypt_recovery_backup(db_path, username)
 
