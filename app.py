@@ -1058,33 +1058,38 @@ def _show_2fa_setup_tour(username):
             "<div id='twofaAvatarHint' style='font:12px Arial,sans-serif;color:#64748b;margin-top:6px'>Ravana will explain this step and the options you select.</div>"
             "<script>" + avatar_script + r"""
             (function(){
+              // Keep the animated avatar in this iframe, visually inside the tour card.
+              window.__govAvatarLocal=true;
               const P=(function(){try{return window.parent&&window.parent.document?window.parent:window;}catch(e){return window;}})();
+              const SYN=(P.speechSynthesis&&P.SpeechSynthesisUtterance)?P:window;
               const currentStep=__TWOFA_SPEECH__;
               const status=document.getElementById('twofaVoiceStatus');
               try {
-                P.__govAvatarSrc='https://raw.githubusercontent.com/Dev-Sachintha/government_ai_platform/main/static/avatar.jpg';
+                window.__govAvatarSrc='https://raw.githubusercontent.com/Dev-Sachintha/government_ai_platform/main/static/avatar.jpg';
               } catch(e) {}
               P.__govTwoFaTourActive=true;
               function avatar(){try{return getAvatar();}catch(e){return null;}}
               function stopSpeech(){
-                try{P.__govSession=(P.__govSession||0)+1;P.speechSynthesis.cancel();}catch(e){}
+                try{P.__govSession=(P.__govSession||0)+1;SYN.speechSynthesis.cancel();}catch(e){}
                 const a=avatar();if(a)a.stop();
                 status.textContent='Speech stopped.';
               }
               function speak(message){
                 if(!message)return;
                 try{
-                  if(!P.speechSynthesis||!P.SpeechSynthesisUtterance){status.textContent='Speech is not supported in this browser.';return;}
+                  if(!SYN.speechSynthesis||!SYN.SpeechSynthesisUtterance){status.textContent='Speech is not supported in this browser.';return;}
                   P.__govSession=(P.__govSession||0)+1;
                   const session=P.__govSession;
-                  P.speechSynthesis.cancel();
+                  SYN.speechSynthesis.cancel();
                   const a=avatar();if(a)a.start();
-                  const u=new P.SpeechSynthesisUtterance(message);
+                  const u=new SYN.SpeechSynthesisUtterance(message);
+                  u.onstart=function(){if(session===(P.__govSession||0))status.textContent='☁️ Ravana is speaking…';};
                   u.lang='en-US';u.rate=0.94;u.pitch=0.96;
                   u.onboundary=function(){if(session===(P.__govSession||0)&&a)a.pulse();};
                   u.onend=function(){if(session===(P.__govSession||0)){if(a)a.stop();status.textContent='Ravana is ready to explain another option.';}};
                   u.onerror=function(){if(session===(P.__govSession||0)){if(a)a.stop();status.textContent='Speech could not start. Press Replay Ravana.';}};
-                  P.speechSynthesis.speak(u);
+                  SYN.speechSynthesis.speak(u);
+                  if(SYN.speechSynthesis.paused)SYN.speechSynthesis.resume();
                   status.textContent='☁️ Ravana is speaking…';
                 }catch(e){status.textContent='Press Replay Ravana to hear this explanation.';}
               }
@@ -1131,7 +1136,7 @@ def _show_2fa_setup_tour(username):
             })();
             </script></body></html>
             """).replace("__TWOFA_SPEECH__", speech_json)
-        components.html(tour_html, height=118, scrolling=False)
+        components.html(tour_html, height=330, scrolling=False)
 
         st.divider()
         back_col, close_col, next_col = st.columns(3)
