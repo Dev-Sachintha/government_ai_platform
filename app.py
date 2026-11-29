@@ -1044,125 +1044,108 @@ def _show_2fa_setup_tour(username):
         st.write(description)
         st.info("💡 " + tip)
 
-        # Animated Sinhala demo using illustrative data only (no real secrets or recovery codes).
-        demo_html = r'''
-        <!doctype html><html lang="si"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-        <style>
-        *{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;color:#172033}.player{border:1px solid #dbe2ef;border-radius:16px;padding:14px;background:linear-gradient(135deg,#f8faff,#eef2ff)}
-        .head{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}.tag{font-size:12px;color:#5146d8;font-weight:700;background:#e7e9ff;padding:5px 9px;border-radius:20px}
-        .stage{margin-top:12px;background:#fff;border:1px solid #e2e8f0;border-radius:13px;min-height:180px;padding:16px;display:grid;grid-template-columns:minmax(100px,.8fr) 1.2fr;gap:16px;align-items:center}
-        .phone{margin:auto;width:108px;height:150px;border:5px solid #25324b;border-radius:18px;background:#f8fafc;padding:10px;text-align:center}.screen{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;font-size:11px}
-        .qr{width:65px;height:65px;background:repeating-conic-gradient(#111 0 25%,#fff 0 50%) 0/12px 12px;border:5px solid white;outline:1px solid #ddd}.dots{font-size:19px;letter-spacing:3px;color:#5146d8;font-weight:bold}.copy{font-size:11px;background:#eef2ff;padding:7px;border-radius:6px;word-break:break-all}
-        h3{margin:0 0 8px;font-size:17px}.si{font-size:14px;line-height:1.65;margin:0 0 7px}.en{font-size:12px;color:#64748b;margin:0}.controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}
-        button{border:0;border-radius:20px;padding:9px 14px;background:#5146d8;color:#fff;font-weight:700;cursor:pointer}button.secondary{background:#e8ebf5;color:#24324b}.progress{height:6px;background:#e2e8f0;border-radius:9px;overflow:hidden;margin-top:12px}#bar{height:100%;width:0;background:#5146d8;transition:width .3s}@media(max-width:440px){.stage{grid-template-columns:1fr}.phone{width:92px;height:128px}.si{font-size:13px}}
-        </style></head><body><div class="player"><div class="head"><strong>▶ 2FA Setup — Sample Demo</strong><span class="tag">DEMO DATA ONLY</span></div>
-        <div class="stage"><div class="phone"><div class="screen" id="visual"><strong>Authenticator</strong><div class="qr"></div><small>Scan demo QR</small></div></div><div><h3 id="title"></h3><p class="si" id="caption"></p><p class="en" id="tech"></p></div></div>
-        <div class="progress"><div id="bar"></div></div><div class="controls"><button id="play">▶ Play</button><button class="secondary" id="prev">← Back</button><button class="secondary" id="next">Next →</button><button class="secondary" id="voice">🔊 Voice: Off</button><span id="counter" class="en">1 / 5</span></div></div>
-        <script>(function(){const data=[
-        ["Authenticator App එක තෝරන්න","ඔබ භාවිත කරන Authenticator App එක විවෘත කර Add account තෝරන්න.","Technical step: Choose an authenticator app.","<strong>Authenticator</strong><div class='dots'>•••</div><small>Add account</small>"],
-        ["QR Code එක Scan කරන්න","App එකේ Scan QR Code තෝරා Demo QR එක Scan කරන්න. Scan කළ නොහැකි නම් Manual Setup භාවිත කරන්න.","Technical step: Scan QR code or enter a setup key manually.","<strong>Scan QR Code</strong><div class='qr'></div><small>Illustration only</small>"],
-        ["Recovery Email එක Verify කරන්න","ඔබට ප්‍රවේශ විය හැකි Email ලිපිනයක් ඇතුළත් කර Verification Code එක ලබාගෙන Verify කරන්න.","Technical step: Verify your recovery email address.","<strong>Recovery Email</strong><div class='copy'>name@example.com</div><small>••••••</small>"],
-        ["6-digit Code එක ඇතුළත් කරන්න","Authenticator App එකේ පෙන්වන වත්මන් ඉලක්කම් 6ක Code එක ඇතුළත් කර Verify කරන්න.","Technical step: Enter the current 6-digit TOTP code.","<strong>Verification Code</strong><div class='dots'>123 456</div><small>Sample code only</small>"],
-        ["Recovery Codes ආරක්ෂිතව තබාගන්න","Setup සාර්ථක වූ පසු ලැබෙන Recovery Codes ආරක්ෂිත ස්ථානයක තබාගන්න. කිසිවෙකු සමඟ බෙදා නොගන්න.","Technical step: Store one-time recovery codes securely.","<strong>Recovery Codes</strong><div class='copy'>DEMO-CODE<br>DEMO-CODE</div><small>Not real recovery codes</small>"]
-        ];let i=0,playing=false,timer=null,voice=false;const $=x=>document.getElementById(x);function render(){let d=data[i];$('title').textContent=(i+1)+'. '+d[0];$('caption').textContent=d[1];$('tech').textContent=d[2];$('visual').innerHTML=d[3];$('counter').textContent=(i+1)+' / 5';$('bar').style.width=((i+1)*20)+'%';}
-        function speak(){if(!voice||!window.speechSynthesis)return;speechSynthesis.cancel();let u=new SpeechSynthesisUtterance(data[i][0]+'. '+data[i][1]);u.lang='si-LK';u.rate=.9;speechSynthesis.speak(u);}function stop(){playing=false;clearInterval(timer);$('play').textContent='▶ Play';}
-        function next(){i=(i+1)%5;render();speak();}$('next').onclick=next;$('prev').onclick=()=>{i=(i+4)%5;render();speak();};$('play').onclick=()=>{if(playing){stop();return;}playing=true;$('play').textContent='Ⅱ Pause';speak();timer=setInterval(()=>{if(i===4){stop();return;}next();},6500);};$('voice').onclick=()=>{voice=!voice;$('voice').textContent=voice?'🔊 Voice: On':'🔊 Voice: Off';if(!voice&&window.speechSynthesis)speechSynthesis.cancel();else speak();};render();})();</script></body></html>
-        '''
-        components.html(demo_html, height=350, scrolling=False)
-
-        # The iframe uses the same Ravana avatar engine as the platform's Listen feature.
-        # It speaks the current step automatically and watches the parent Streamlit page
-        # for clicks/focus on enrollment controls so each option receives its own explanation.
-        speech_json = json.dumps(speech)
-        avatar_script = AVATAR_JS
+        # One unified, responsive player: Ravana avatar + Sinhala walkthrough + animated demo.
+        # All visuals use illustrative values only; never expose live 2FA secrets or recovery codes.
         tour_html = (
-            "<!doctype html><html><head><meta charset='utf-8'></head><body>"
-            "<div style='display:flex;gap:8px;align-items:center;flex-wrap:wrap'>"
-            "<button id='twofaReplay' type='button' style='border:0;border-radius:22px;padding:9px 15px;background:#5146d8;color:white;font-weight:700;cursor:pointer'>🔊 Replay Ravana</button>"
-            "<button id='twofaStop' type='button' style='border:1px solid #cbd5e1;border-radius:22px;padding:9px 15px;background:#fff;color:#24324b;font-weight:600;cursor:pointer'>⏹ Stop Speaking</button>"
-            "<span id='twofaVoiceStatus' role='status' style='font:12px Arial,sans-serif;color:#5265dc'>Ravana is preparing your guide…</span></div>"
-            "<div id='twofaAvatarHint' style='font:12px Arial,sans-serif;color:#64748b;margin-top:6px'>Ravana will explain this step and the options you select.</div>"
+            "<!doctype html><html lang='si'><head><meta charset='utf-8'>"
+            "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+            "<style>"
+            "*{box-sizing:border-box}body{margin:0;padding:10px;font-family:Arial,sans-serif;color:#172033;background:transparent}"
+            ".guide{width:100%;border:1px solid #dbe2ef;border-radius:16px;padding:clamp(10px,2.5vw,18px);background:linear-gradient(135deg,#f8faff,#eef2ff)}"
+            ".top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.tag{font-size:11px;color:#5146d8;font-weight:700;background:#e7e9ff;padding:5px 9px;border-radius:20px}"
+            ".main{display:grid;grid-template-columns:minmax(125px,190px) minmax(0,1fr);gap:14px;align-items:center;margin-top:12px}"
+            "#avatarMount{min-width:0;min-height:130px;display:flex;align-items:center;justify-content:center;overflow:hidden;background:rgba(255,255,255,.65);border:1px solid #e4e9f5;border-radius:14px;padding:4px}"
+            "#avatarMount #gov-avatar{position:relative!important;inset:auto!important;width:min(100%,175px)!important;max-width:100%!important;margin:0 auto!important;padding:5px!important;animation:none!important}"
+            "#avatarMount #gov-avatar canvas{width:76%!important;max-width:145px!important}"
+            "#avatarMount #gov-avatar button{display:none!important}"
+            ".lesson{min-width:0;background:#fff;border:1px solid #e2e8f0;border-radius:13px;padding:14px;min-height:145px}"
+            "h3{font-size:clamp(15px,2.4vw,19px);line-height:1.35;margin:0 0 8px}.si{font-size:clamp(13px,1.8vw,15px);line-height:1.65;margin:0 0 7px}.en{font-size:12px;line-height:1.5;color:#64748b;margin:0}"
+            ".visual{margin-top:10px;background:#fff;border:1px dashed #cbd5e1;border-radius:12px;padding:10px;display:flex;align-items:center;justify-content:center;min-height:76px;text-align:center}"
+            ".mock{font-size:12px;display:flex;flex-direction:column;gap:5px;align-items:center}.qr{width:54px;height:54px;background:repeating-conic-gradient(#111 0 25%,#fff 0 50%) 0/10px 10px;border:4px solid white;outline:1px solid #ddd}.demoCode{font-size:17px;letter-spacing:3px;color:#5146d8;font-weight:800}.pill{font-size:11px;background:#eef2ff;padding:6px 9px;border-radius:7px;word-break:break-all}"
+            ".progress{height:6px;background:#e2e8f0;border-radius:9px;overflow:hidden;margin-top:12px}#bar{height:100%;width:20%;background:#5146d8;transition:width .25s}"
+            ".controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}button{border:0;border-radius:20px;padding:9px 13px;background:#5146d8;color:white;font-weight:700;cursor:pointer;min-height:38px}button.alt{background:#e8ebf5;color:#24324b}button:focus-visible{outline:3px solid #9ca3ff;outline-offset:2px}button:disabled{opacity:.45;cursor:not-allowed}#status{font-size:12px;color:#5265dc;min-height:18px;margin-top:8px}"
+            "@media(max-width:560px){body{padding:4px}.main{grid-template-columns:1fr;gap:9px}#avatarMount{min-height:115px}#avatarMount #gov-avatar{width:min(100%,145px)!important}.lesson{min-height:0;padding:12px}.visual{min-height:68px}.controls button{flex:1 1 40%;padding:9px 8px}}"
+            "@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}"
+            "</style></head><body><section class='guide' aria-label='2FA setup sample guide'>"
+            "<div class='top'><strong>▶ 2FA Setup — Sample Demo</strong><span class='tag'>DEMO DATA ONLY</span></div>"
+            "<div class='main'><div id='avatarMount' aria-label='Ravana talking avatar'></div>"
+            "<div class='lesson'><h3 id='stepTitle'>1. Authenticator App එක තෝරන්න</h3><p class='si' id='stepText'>ඔබ භාවිත කරන Authenticator App එක විවෘත කර Add account තෝරන්න.</p><p class='en' id='stepTech'>Technical step: Choose an authenticator app.</p><div class='visual' id='visual'><div class='mock'><b>Authenticator App</b><span>Add account</span></div></div></div></div>"
+            "<div class='progress' role='progressbar' aria-label='Demo progress' aria-valuemin='1' aria-valuemax='5' aria-valuenow='1'><div id='bar'></div></div>"
+            "<div class='controls'><button id='play'>▶ Play</button><button class='alt' id='prev' disabled>← Back</button><button class='alt' id='next'>Next →</button><button class='alt' id='replay'>🔊 Replay</button><button class='alt' id='stop'>⏹ Stop</button><span id='counter' class='en'>1 / 5</span></div><div id='status' role='status' aria-live='polite'>Ravana සූදානම්.</div></section>"
             "<script>" + avatar_script + r"""
             (function(){
-              // Keep the animated avatar in this iframe, visually inside the tour card.
               window.__govAvatarLocal=true;
+              window.__govAvatarMountElement=document.getElementById('avatarMount');
+              window.__govAvatarSrc='https://raw.githubusercontent.com/Dev-Sachintha/government_ai_platform/main/static/avatar.jpg';
               const P=(function(){try{return window.parent&&window.parent.document?window.parent:window;}catch(e){return window;}})();
               const SYN=(P.speechSynthesis&&P.SpeechSynthesisUtterance)?P:window;
-              const currentStep=__TWOFA_SPEECH__;
-              const status=document.getElementById('twofaVoiceStatus');
-              try {
-                window.__govAvatarSrc='https://raw.githubusercontent.com/Dev-Sachintha/government_ai_platform/main/static/avatar.jpg';
-              } catch(e) {}
-              P.__govTwoFaTourActive=true;
-              function avatar(){try{return getAvatar();}catch(e){return null;}}
-              function stopSpeech(){
-                try{P.__govSession=(P.__govSession||0)+1;SYN.speechSynthesis.cancel();}catch(e){}
-                const a=avatar();if(a)a.stop();
-                status.textContent='Speech stopped.';
-              }
-              function speak(message){
-                if(!message)return;
-                try{
-                  if(!SYN.speechSynthesis||!SYN.SpeechSynthesisUtterance){status.textContent='Speech is not supported in this browser.';return;}
-                  P.__govSession=(P.__govSession||0)+1;
-                  const session=P.__govSession;
-                  SYN.speechSynthesis.cancel();
-                  const a=avatar();if(a)a.start();
-                  const u=new SYN.SpeechSynthesisUtterance(message);
-                  u.onstart=function(){if(session===(P.__govSession||0))status.textContent='☁️ Ravana is speaking…';};
-                  u.lang='en-US';u.rate=0.94;u.pitch=0.96;
-                  u.onboundary=function(){if(session===(P.__govSession||0)&&a)a.pulse();};
-                  u.onend=function(){if(session===(P.__govSession||0)){if(a)a.stop();status.textContent='Ravana is ready to explain another option.';}};
-                  u.onerror=function(){if(session===(P.__govSession||0)){if(a)a.stop();status.textContent='Speech could not start. Press Replay Ravana.';}};
-                  SYN.speechSynthesis.speak(u);
-                  if(SYN.speechSynthesis.paused)SYN.speechSynthesis.resume();
-                  status.textContent='☁️ Ravana is speaking…';
-                }catch(e){status.textContent='Press Replay Ravana to hear this explanation.';}
-              }
-              const explanations=[
-                {match:/manual setup/i,text:'Manual setup is for when you cannot scan the QR code. Expand this section, then copy the setup key into the authenticator app using its enter a setup key option. Keep the key secret.'},
-                {match:/send email verification code/i,text:'This sends a one time verification code to the recovery email address you entered. Check your inbox and spam folder. The email is not verified until you enter the received code and choose Verify recovery email.'},
-                {match:/verify recovery email/i,text:'This checks the code sent to your recovery email. Enter the latest six digit email code. If it has expired, request a new one.'},
-                {match:/verify and continue/i,text:'This submits the current authenticator code to confirm that the app was connected correctly. Enter the current six digit code, not the email code. Successful verification completes two factor setup.'},
-                {match:/take a tour/i,text:'You have opened the guided tour. Ravana will explain the setup step by step. Use Next and Back to move through the guide.'},
-                {match:/next/i,text:'Moving to the next setup instruction. Ravana will explain the next step now.'},
-                {match:/back/i,text:'Returning to the previous setup instruction. Ravana will explain it again.'},
-                {match:/close tour|finish/i,text:'Closing the guided tour. Your setup information remains on the page.'}
+              const status=document.getElementById('status');
+              const data=[
+                ["Authenticator App එක තෝරන්න","ඔබ භාවිත කරන Authenticator App එක විවෘත කර Add account තෝරන්න.","Technical step: Choose an authenticator app.","<div class='mock'><b>Authenticator App</b><span>＋ Add account</span></div>"],
+                ["QR Code එක Scan කරන්න","App එකේ Scan QR Code තෝරා Demo QR එක Scan කරන්න. Scan කළ නොහැකි නම් Manual Setup භාවිත කරන්න.","Technical step: Scan the QR code or enter the setup key manually.","<div class='mock'><b>Demo QR Code</b><div class='qr'></div><small>Illustration only — not a real credential</small></div>"],
+                ["Recovery Email එක Verify කරන්න","ඔබට ප්‍රවේශ විය හැකි Email ලිපිනයක් ඇතුළත් කර Verification Code එක ලබාගෙන Verify කරන්න.","Technical step: Verify your recovery email address.","<div class='mock'><b>Recovery Email</b><span class='pill'>name@example.com</span><small>Sample address only</small></div>"],
+                ["6-digit Code එක ඇතුළත් කරන්න","Authenticator App එකේ පෙන්වන වත්මන් ඉලක්කම් 6ක Code එක ඇතුළත් කර Verify කරන්න.","Technical step: Enter the current 6-digit TOTP code.","<div class='mock'><b>Verification Code</b><span class='demoCode'>123 456</span><small>Sample code only</small></div>"],
+                ["Recovery Codes ආරක්ෂිතව තබාගන්න","Setup සාර්ථක වූ පසු ලැබෙන Recovery Codes ආරක්ෂිත ස්ථානයක තබාගන්න. කිසිවෙකු සමඟ බෙදා නොගන්න.","Technical step: Store one-time recovery codes securely.","<div class='mock'><b>Recovery Codes</b><span class='pill'>DEMO-CODE · DEMO-CODE</span><small>Not real recovery codes</small></div>"]
               ];
-              function explainControl(el){
+              let index=0,playing=false,timer=null,voiceSession=0;
+              const $=id=>document.getElementById(id);
+              function avatar(){try{return getAvatar();}catch(e){return null;}}
+              function stopSpeech(){voiceSession++;try{SYN.speechSynthesis.cancel();}catch(e){}const a=avatar();if(a)a.stop();}
+              function speak(text){
+                stopSpeech();
+                if(!SYN.speechSynthesis||!SYN.SpeechSynthesisUtterance){status.textContent='මෙම Browser එකේ Voice පහසුකම නොමැත.';return;}
+                const a=avatar();if(a)a.start();
+                const u=new SYN.SpeechSynthesisUtterance(text);u.lang='si-LK';u.rate=.9;u.pitch=1;
+                const session=voiceSession;
+                u.onboundary=()=>{if(session===voiceSession&&a)a.pulse();};
+                u.onend=()=>{if(session===voiceSession){if(a)a.stop();status.textContent='Ravana ඊළඟ පියවරට සූදානම්.';}};
+                u.onerror=()=>{if(session===voiceSession){if(a)a.stop();status.textContent='Voice ආරම්භ කළ නොහැක. Replay ඔබන්න.';}};
+                SYN.speechSynthesis.speak(u);if(SYN.speechSynthesis.paused)SYN.speechSynthesis.resume();
+                status.textContent='Ravana කතා කරමින් සිටී…';
+              }
+              function render(autoplayVoice){
+                const d=data[index];$('stepTitle').textContent=(index+1)+'. '+d[0];$('stepText').textContent=d[1];$('stepTech').textContent=d[2];$('visual').innerHTML=d[3];
+                $('counter').textContent=(index+1)+' / 5';$('bar').style.width=((index+1)*20)+'%';$('prev').disabled=index===0;$('next').disabled=index===4;
+                document.querySelector('[role=progressbar]').setAttribute('aria-valuenow',String(index+1));
+                if(autoplayVoice)speak(d[0]+'. '+d[1]);else status.textContent='Ravana සූදානම්.';
+              }
+              function stopPlayer(){playing=false;clearInterval(timer);timer=null;$('play').textContent='▶ Play';stopSpeech();}
+              function advance(){if(index>=data.length-1){stopPlayer();return;}index++;render(true);}
+              $('play').onclick=()=>{if(playing){stopPlayer();return;}playing=true;$('play').textContent='Ⅱ Pause';if(!status.textContent.includes('කතා කරමින්'))speak(data[index][0]+'. '+data[index][1]);timer=setInterval(advance,7200);};
+              $('prev').onclick=()=>{stopPlayer();index=Math.max(0,index-1);render(true);};
+              $('next').onclick=()=>{stopPlayer();index=Math.min(data.length-1,index+1);render(true);};
+              $('replay').onclick=()=>speak(data[index][0]+'. '+data[index][1]);
+              $('stop').onclick=stopPlayer;
+              // Keep contextual help on the real Streamlit enrollment controls.
+              P.__govTwoFaTourActive=true;
+              const explanations=[
+                {match:/manual setup/i,text:'Manual setup භාවිත කරන්නේ QR Code එක scan කළ නොහැකි විටයි. Setup Key එක Authenticator App එකට ඇතුළත් කරන්න. එය රහසිගතව තබාගන්න.'},
+                {match:/send email verification code/i,text:'ඔබ ඇතුළත් කළ Recovery Email එකට එක්වරක් භාවිත කරන Verification Code එකක් යවයි.'},
+                {match:/verify recovery email/i,text:'Recovery Email එකට ලැබුණු අලුත්ම Verification Code එක ඇතුළත් කර Verify කරන්න.'},
+                {match:/verify and continue/i,text:'Authenticator App එකේ වත්මන් ඉලක්කම් හයේ Code එක ඇතුළත් කර 2FA සත්‍යාපනය කරන්න.'}
+              ];
+              function explain(el){
                 if(!el||!P.__govTwoFaTourActive)return;
                 const label=((el.innerText||el.textContent||el.getAttribute('aria-label')||el.getAttribute('placeholder')||'')+'').trim().replace(/\s+/g,' ');
-                if(!label)return;
-                for(const item of explanations){if(item.match.test(label)){speak(item.text);if(/close tour|finish/i.test(label))P.__govTwoFaTourActive=false;return;}}
-                if(el.matches('input,textarea')){
-                  const ph=(el.getAttribute('placeholder')||'').toLowerCase();
-                  const aria=(el.getAttribute('aria-label')||'').toLowerCase();
-                  const around=((el.parentElement&&el.parentElement.innerText)||'').toLowerCase();
-                  if(/email/.test(ph+' '+aria+' '+around)){speak('Enter an email address that you can open. We will send a one time verification code to this address.');return;}
-                  if(/verification|six digit|6-digit|code/.test(ph+' '+aria+' '+around)){speak('Enter the current six digit code displayed in your authenticator app. Do not enter your recovery email code here.');return;}
+                for(const item of explanations){if(item.match.test(label)){speak(item.text);return;}}
+                if(el.matches&&el.matches('input,textarea')){
+                  const around=((el.parentElement&&el.parentElement.innerText)||'')+' '+(el.getAttribute('placeholder')||'');
+                  if(/email/i.test(around))speak('ඔබට භාවිත කළ හැකි Recovery Email ලිපිනය ඇතුළත් කරන්න.');
+                  else if(/code|verification/i.test(around))speak('Authenticator App එකේ වත්මන් ඉලක්කම් හයේ Code එක ඇතුළත් කරන්න.');
                 }
               }
-              // Install one delegated listener on the Streamlit parent page. It survives
-              // iframe rerenders and avoids adding duplicate listeners on every tour step.
               if(!P.__govTwoFaTourListeners){
                 P.__govTwoFaTourListeners=true;
-                P.document.addEventListener('click',function(ev){
-                  const el=ev.target&&ev.target.closest?ev.target.closest('button,[role="button"],summary'):null;
-                  if(el)explainControl(el);
-                },true);
-                P.document.addEventListener('focusin',function(ev){
-                  const el=ev.target;
-                  if(P.__govTwoFaTourActive&&el&&el.matches&&el.matches('input,textarea'))explainControl(el);
-                },true);
+                P.document.addEventListener('click',ev=>{const el=ev.target&&ev.target.closest?ev.target.closest('button,[role=button],summary'):null;if(el)explain(el);},true);
+                P.document.addEventListener('focusin',ev=>{if(ev.target&&ev.target.matches&&ev.target.matches('input,textarea'))explain(ev.target);},true);
               }
-              document.getElementById('twofaReplay').addEventListener('click',function(){speak(currentStep);});
-              document.getElementById('twofaStop').addEventListener('click',stopSpeech);
-              // Automatically narrate this step after the tour iframe is ready.
-              setTimeout(function(){speak(currentStep);},350);
+              render(false);
+              // Automatically introduce the guide once the iframe is ready.
+              setTimeout(()=>speak(data[index][0]+'. '+data[index][1]),500);
             })();
             </script></body></html>
-            """).replace("__TWOFA_SPEECH__", speech_json)
-        components.html(tour_html, height=330, scrolling=False)
+            """).replace("__TWOFA_UNUSED__", "")
+        components.html(tour_html, height=590, scrolling=False)
 
         st.divider()
         back_col, close_col, next_col = st.columns(3)
