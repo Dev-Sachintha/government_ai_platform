@@ -705,3 +705,150 @@ def _consume_drive_backup_code_locked(db_path, username, code):
         )
         conn.commit()
     return True
+
+
+
+# Recovery-email and recovery-code helpers used by the login and account-security UI.
+def is_recovery_email_available(db_path, email, username=None):
+    """Return True when no other account has verified this recovery email."""
+    ensure_security_table(db_path)
+    normalized = str(email or "").strip().lower()
+    if not normalized:
+        return False
+    with sqlite3.connect(db_path) as conn:
+        row = conn.execute(
+            """SELECT 1 FROM staff_security
+               WHERE lower(trim(recovery_email))=?
+                 AND recovery_email_verified=1
+                 AND username<>? COLLATE NOCASE
+               LIMIT 1""",
+            (normalized, str(username or "")),
+        ).fetchone()
+    return row is None
+
+
+def set_recovery_email(db_path, username, email):
+    """Save a verified recovery email, enforcing uniqueness across accounts."""
+    ensure_security_table(db_path)
+    normalized = str(email or "").strip().lower()
+    if not normalized or re.fullmatch(r"[^@\\s]+@[^@\\s]+\\.[^@\\s]+", normalized) is None:
+        return False
+    try:
+        with sqlite3.connect(db_path, timeout=10) as conn:
+            conn.execute(
+                """INSERT INTO staff_security
+                   (username, totp_secret_enc, enabled, recovery_email, recovery_email_verified)
+                   VALUES (?, '', 0, ?, 1)
+                   ON CONFLICT(username) DO UPDATE SET
+                     recovery_email=excluded.recovery_email,
+                     recovery_email_verified=1,
+                     updated_at=CURRENT_TIMESTAMP""",
+                (username, normalized),
+            )
+        return True
+    except sqlite3.IntegrityError:
+        return False
+
+
+def get_staff_by_recovery_email(db_path, email):
+    """Return (username, role) only for one active account with a verified email."""
+    ensure_security_table(db_path)
+    normalized = str(email or "").strip().lower()
+    if not normalized:
+        return None, None
+    with sqlite3.connect(db_path) as conn:
+        rows = conn.execute(
+            """SELECT u.username, u.role
+               FROM staff_security s
+               JOIN app_users u ON u.username=s.username COLLATE NOCASE
+               WHERE lower(trim(s.recovery_email))=?
+                 AND s.recovery_email_verified=1 AND u.active=1
+               LIMIT 2""",
+            (normalized,),
+        ).fetchall()
+    if len(rows) != 1:
+        return None, None
+    return str(rows[0][0]), str(rows[0][1])
+
+
+def _send_mail_message(subject, recipient, body):
+    host = _setting("SMTP_HOST").strip()
+    try:
+        port = int(_setting("SMTP_PORT", "465") or "465")
+    except (TypeError, ValueError):
+        logging.warning("SMTP configuration has an invalid port.")
+        return False
+    smtp_user = _setting("SMTP_USERNAME").strip()
+    smtp_password = _setting("SMTP_PASSWORD")
+    sender = _setting("SMTP_FROM_EMAIL", smtp_user).strip()
+    if not all((host, smtp_user, smtp_password, sender, recipient)):
+        logging.warning("SMTP email delivery is not configured completely.")
+        return False
+    message = EmailMessage()
+    message["Subject"] = subject
+    message["From"] = sender
+    message["To"] = recipient
+    message.set_content(body)
+    try:
+        context = ssl.create_default_context()
+        if port == 465:
+            with smtplib.SMTP_SSL(host, port, context=context, timeout=15) as server:
+                server.login(smtp_user, smtp_password)
+                server.send_message(message)
+        else:
+            with smtplib.SMTP(host, port, timeout=15) as server:
+                server.ehlo()
+                server.starttls(context=context)
+                server.ehlo()
+                server.login(smtp_user, smtp_password)
+                server.send_message(message)
+        return True
+    except Exception as exc:
+        logging.warning("SMTP delivery failed: %s", type(exc).__name__)
+        return False
+
+
+def send_recovery_email_code(email, code):
+    """Send a short-lived verification/login code to a recovery email."""
+    return _send_mail_message(
+        "[Government AI Platform] Recovery email verification code",
+        str(email).strip(),
+        f"Your Government AI Platform verification code is: {code}\\n\\n"
+        "This code expires in 10 minutes. If you did not request it, ignore this email.",
+    )
+
+
+def send_smtp_test_email(recipient):
+    """Send an administrator-requested SMTP configuration test."""
+    return _send_mail_message(
+        "[Government AI Platform] SMTP test",
+        str(recipient).strip(),
+        "This is a test email from Government AI Platform. SMTP delivery is working.",
+    )
+
+
+def consume_backup_code(db_path, username, code):
+    """Atomically consume one unused local 8-digit recovery code."""
+    value = str(code or "").strip()
+    if re.fullmatch(r"\\d{8}", value) is None:
+        return False
+    ensure_recovery_table(db_path)
+    code_hash = _recovery_code_hash(value)
+    with sqlite3.connect(db_path, timeout=10) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        cursor = conn.execute(
+            """UPDATE staff_recovery_codes SET used_at=CURRENT_TIMESTAMP
+               WHERE username=? COLLATE NOCASE AND code_hash=? AND used_at IS NULL""",
+            (username, code_hash),
+        )
+        if cursor.rowcount != 1:
+            conn.rollback()
+            return False
+        conn.commit()
+    return True
+
+
+def consume_drive_backup_code(db_path, username, code):
+    """Serialize remote recovery-code consumption to prevent simultaneous reuse."""
+    with _drive_recovery_lock:
+        return _consume_drive_backup_code_locked(db_path, username, code)
