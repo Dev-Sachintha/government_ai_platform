@@ -582,7 +582,7 @@ def verify_local_recovery_backup(db_path, username):
 
 
 def sync_recovery_codes_to_drive(db_path, username):
-    """Upload this user's encrypted backup to the platform Shared Drive and verify read-back."""
+    """Upload this user's encrypted backup to the platform owner's personal Google Drive and verify read-back."""
     ensure_encrypted_recovery_backup_table(db_path)
     with sqlite3.connect(db_path) as conn:
         row = conn.execute(
@@ -629,7 +629,7 @@ def read_drive_recovery_backup(db_path, username):
         raise
     except Exception as exc:
         logging.warning(
-            "Encrypted Shared Drive backup download/decryption failed for account %s: %s",
+            "Encrypted personal Google Drive backup download/decryption failed for account %s: %s",
             str(username)[:80], type(exc).__name__,
         )
         raise RuntimeError(
@@ -643,12 +643,13 @@ def _consume_drive_backup_code_locked(db_path, username, code):
     if re.fullmatch(r"\d{8}", value) is None:
         return False
     try:
-        drive, folder_id = _google_drive_service()
+        drive = _google_drive_service(db_path)
+        folder_id = _drive_backup_folder_id(db_path, drive)
         found = _find_drive_backup(drive, folder_id, username)
         if not found:
             return False
         if len(found) > 1:
-            raise RuntimeError("Multiple encrypted backups exist for this account in the Shared Drive.")
+            raise RuntimeError("Multiple encrypted backups exist for this account in the platform Drive folder.")
         file_id = found[0]["id"]
         encrypted_blob = _download_drive_backup(drive, file_id)
         codes = _decrypt_and_validate_recovery_backup(encrypted_blob, expected_count=None)
@@ -667,7 +668,7 @@ def _consume_drive_backup_code_locked(db_path, username, code):
     except RuntimeError:
         raise
     except Exception as exc:
-        logging.warning("Encrypted Shared Drive recovery-code update failed: %s", type(exc).__name__)
+        logging.warning("Encrypted personal Google Drive recovery-code update failed: %s", type(exc).__name__)
         raise RuntimeError(
             f"Google Drive recovery backup could not be updated and verified ({type(exc).__name__})."
         ) from exc
