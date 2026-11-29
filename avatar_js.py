@@ -6,7 +6,13 @@ mouth opens and closes while the browser speaks. Image: static/avatar.jpg (720x7
 
 AVATAR_JS = r"""
 function getAvatar() {
-  const host = (function () { try { if (window.parent && window.parent.document) return window.parent; } catch (e) {} return window; })();
+  // The 2FA tour sets __govAvatarLocal so its avatar is rendered inside the
+  // tour iframe itself. This avoids moving DOM nodes across Streamlit's rerenders.
+  const host = (function () {
+    if (window.__govAvatarLocal) return window;
+    try { if (window.parent && window.parent.document) return window.parent; } catch (e) {}
+    return window;
+  })();
   const doc = host.document;
   const mount = host.__govAvatarMountElement && host.__govAvatarMountElement.isConnected ? host.__govAvatarMountElement : null;
   if (host.__govAvatar) {
