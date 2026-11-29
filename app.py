@@ -2629,7 +2629,6 @@ def main():
         _show_staff_recovery_codes()
         _render_staff_recovery_management(db_path, username)
         _render_staff_recovery_email_setup(db_path, username)
-        _render_google_drive_backup_settings(db_path, username)
         _render_account_decrypt_recovery_backup(db_path, username)
 
     if is_staff:
