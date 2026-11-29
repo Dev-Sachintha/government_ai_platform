@@ -7,21 +7,32 @@ mouth opens and closes while the browser speaks. Image: static/avatar.jpg (720x7
 AVATAR_JS = r"""
 function getAvatar() {
   const host = (function () { try { if (window.parent && window.parent.document) return window.parent; } catch (e) {} return window; })();
-  if (host.__govAvatar) return host.__govAvatar;
-
   const doc = host.document;
+  const mount = host.__govAvatarMountElement && host.__govAvatarMountElement.isConnected ? host.__govAvatarMountElement : null;
+  if (host.__govAvatar) {
+    const existing = host.__govAvatarElement;
+    if (mount && existing && existing.parentNode !== mount) {
+      existing.style.cssText = 'position:relative;right:auto;bottom:auto;width:min(100%,220px);max-width:100%;margin:10px auto 4px;z-index:2;border-radius:28px;overflow:visible;background:linear-gradient(180deg,#f8fbff,#eaf1ff);filter:drop-shadow(0 5px 12px rgba(35,60,110,.16));padding:10px;box-sizing:border-box;display:none;opacity:0;transform:translateY(12px) scale(.96);transition:opacity .3s ease,transform .3s ease;font-family:Inter,system-ui,sans-serif;';
+      mount.appendChild(existing);
+    }
+    return host.__govAvatar;
+  }
+
   const wrap = doc.createElement('div');
   wrap.id = 'gov-avatar';
-  wrap.style.cssText = 'position:fixed;right:22px;bottom:86px;width:clamp(170px,24vw,220px);max-width:calc(100vw - 28px);z-index:99999;' +
-    'border-radius:48% 52% 45% 55% / 48% 46% 54% 52%;overflow:visible;' +
-    'background:radial-gradient(circle at 24% 52%,#fff 0 25%,transparent 26%),radial-gradient(circle at 42% 34%,#fff 0 31%,transparent 32%),radial-gradient(circle at 66% 39%,#fff 0 32%,transparent 33%),radial-gradient(circle at 82% 56%,#fff 0 24%,transparent 25%),linear-gradient(180deg,#fff,#edf5ff);' +
-    'filter:drop-shadow(0 12px 20px rgba(35,60,110,.25));padding:15px 13px 12px;box-sizing:border-box;display:none;opacity:0;' +
-    'transform:translateY(24px) scale(.92);transition:opacity .3s ease,transform .3s ease;font-family:Inter,system-ui,sans-serif;animation:govCloudFloat 4s ease-in-out infinite;';
+  wrap.style.cssText = mount
+    ? 'position:relative;right:auto;bottom:auto;width:min(100%,220px);max-width:100%;margin:10px auto 4px;z-index:2;border-radius:28px;overflow:visible;background:linear-gradient(180deg,#f8fbff,#eaf1ff);filter:drop-shadow(0 5px 12px rgba(35,60,110,.16));padding:10px;box-sizing:border-box;display:none;opacity:0;transform:translateY(12px) scale(.96);transition:opacity .3s ease,transform .3s ease;font-family:Inter,system-ui,sans-serif;'
+    : 'position:fixed;right:22px;bottom:86px;width:clamp(170px,24vw,220px);max-width:calc(100vw - 28px);z-index:99999;' +
+      'border-radius:48% 52% 45% 55% / 48% 46% 54% 52%;overflow:visible;' +
+      'background:radial-gradient(circle at 24% 52%,#fff 0 25%,transparent 26%),radial-gradient(circle at 42% 34%,#fff 0 31%,transparent 32%),radial-gradient(circle at 66% 39%,#fff 0 32%,transparent 33%),radial-gradient(circle at 82% 56%,#fff 0 24%,transparent 25%),linear-gradient(180deg,#fff,#edf5ff);' +
+      'filter:drop-shadow(0 12px 20px rgba(35,60,110,.25));padding:15px 13px 12px;box-sizing:border-box;display:none;opacity:0;' +
+      'transform:translateY(24px) scale(.92);transition:opacity .3s ease,transform .3s ease;font-family:Inter,system-ui,sans-serif;animation:govCloudFloat 4s ease-in-out infinite;';
   wrap.innerHTML = '<div style="width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px">' +
     '<canvas width="720" height="720" style="width:76%;display:block;border-radius:50%;border:4px solid #fff;box-shadow:0 5px 18px rgba(30,50,90,.22)"></canvas>' +
     '<div style="display:flex;align-items:center;justify-content:center;gap:7px;color:#24324b;font-size:12px;font-weight:800;text-shadow:0 1px #fff"><span>☁️ Ravana</span><span style="color:#5265dc">● Speaking</span></div>' +
     '<button type="button" title="Stop speaking" style="background:#4f46e5;color:#fff;border:none;border-radius:999px;padding:4px 12px;cursor:pointer;font-size:11px;font-weight:700">⏹ Stop</button></div>';
-  doc.body.appendChild(wrap);
+  (mount || doc.body).appendChild(wrap);
+  host.__govAvatarElement = wrap;
   const responsive = doc.createElement('style');
   responsive.textContent = '@keyframes govCloudFloat{0%,100%{margin-bottom:0;transform:translateY(0)}50%{margin-bottom:9px;transform:translateY(-5px)}}@media(max-width:600px){#gov-avatar{width:min(158px,39vw)!important;right:9px!important;bottom:78px!important;padding:10px 8px 8px!important}#gov-avatar canvas{width:72%!important}#gov-avatar>div{gap:3px!important}#gov-avatar button{padding:3px 9px!important;font-size:10px!important}}';
   doc.head.appendChild(responsive);
