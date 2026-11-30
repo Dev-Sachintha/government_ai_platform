@@ -59,6 +59,7 @@ def create_login_challenge(payload: LoginChallengeRequest, x_monitor_key: Option
             "expires_at": now + 12 * 60 * 60,
             "last_seen": 0,
             "device_id": None,
+            "revoked": False,
         }
     return {"ok": True, "expires_in": 12 * 60 * 60}
 
@@ -72,9 +73,31 @@ def login_challenge_status(challenge_id: str, x_monitor_key: Optional[str] = Hea
         if not challenge or challenge["expires_at"] <= now:
             login_challenges.pop(challenge_id, None)
             return {"active": False, "reason": "expired_or_missing"}
+        if challenge.get("revoked"):
+            return {"active": False, "reason": "stopped", "kind": challenge["kind"]}
         active = bool(challenge["device_id"] and now - challenge["last_seen"] <= 25)
         return {"active": active, "kind": challenge["kind"], "last_seen_age_seconds":
                 round(now - challenge["last_seen"], 1) if challenge["last_seen"] else None}
+
+
+class StopLoginMonitoring(BaseModel):
+    challenge_id: str = Field(min_length=32, max_length=100)
+    device_id: str = Field(min_length=8, max_length=80)
+
+
+@app.post("/v1/login/stop")
+def stop_login_monitoring(payload: StopLoginMonitoring, x_monitor_key: Optional[str] = Header(default=None)):
+    """Immediately revoke a staff monitoring challenge when the device stops sharing."""
+    authorize(x_monitor_key)
+    with lock:
+        challenge = login_challenges.get(payload.challenge_id)
+        if not challenge:
+            return {"ok": True, "active": False}
+        if challenge.get("device_id") != payload.device_id:
+            raise HTTPException(status_code=403, detail="Device does not own this login challenge.")
+        challenge["revoked"] = True
+        challenge["last_seen"] = 0
+    return {"ok": True, "active": False}
 
 
 class Heartbeat(BaseModel):
@@ -185,6 +208,7 @@ def heartbeat(payload: Heartbeat, x_monitor_key: Optional[str] = Header(default=
         if payload.login_challenge:
             challenge = login_challenges.get(payload.login_challenge)
             if (not challenge or challenge["expires_at"] <= time.time()
+                    or challenge.get("revoked")
                     or challenge["kind"] != item["kind"]
                     or challenge["login_user"] != payload.login_user):
                 raise HTTPException(status_code=401, detail="Invalid or expired login challenge.")
