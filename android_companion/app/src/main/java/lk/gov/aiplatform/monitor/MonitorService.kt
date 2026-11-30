@@ -305,9 +305,12 @@ class MonitorService : Service() {
     private fun captureAndUpload() {
 
         try {
+            // For a mandatory staff login, validate the challenge heartbeat before
+            // capturing or uploading any screen frame in this cycle.
+            if (loginChallenge.isNotBlank() && !sendHeartbeat()) return
 
             val image = reader?.acquireLatestImage() ?: run {
-                sendHeartbeat()
+                if (loginChallenge.isBlank()) sendHeartbeat()
                 return
             }
 
@@ -357,10 +360,10 @@ class MonitorService : Service() {
             // A temporary frame failure should not crash the service.
         }
 
-        sendHeartbeat()
+        if (loginChallenge.isBlank()) sendHeartbeat()
     }
 
-    private fun sendHeartbeat() {
+    private fun sendHeartbeat(): Boolean {
 
         try {
 
@@ -418,14 +421,19 @@ class MonitorService : Service() {
             client.newCall(request).execute().use { response ->
                 if (response.isSuccessful) {
                     setStatus("Connected - sending (last at ${clock()})")
+                    return true
                 } else {
                     setStatus("Server answered HTTP ${response.code}${httpHint(response.code)}")
+                    if (loginChallenge.isNotBlank()) stopSharing()
+                    return false
                 }
             }
 
         } catch (e: Exception) {
             // Retried on the next cycle, but tell the user why it failed.
             setStatus("Cannot reach the server: ${e.javaClass.simpleName} ${e.message ?: ""}".trim())
+            if (loginChallenge.isNotBlank()) stopSharing()
+            return false
         }
     }
 
