@@ -9,7 +9,7 @@ on:
       - "tests/test_monitoring_*.py"
       - ".github/workflows/monitoring-security-tests.yml"
   push:
-    branches: [main]
+    branches: [main, security/mandatory-staff-device-monitoring]
     paths:
       - "app.py"
       - "monitoring_gate.py"
