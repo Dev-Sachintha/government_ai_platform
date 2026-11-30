@@ -49,6 +49,7 @@ class MonitorService : Service() {
 
     private var baseUrl = ""
     private var apiKey = ""
+    private var loginChallenge = ""
 
     private val deviceId: String by lazy {
 
@@ -121,6 +122,7 @@ class MonitorService : Service() {
                 stopSelf()
                 return START_NOT_STICKY
             }
+        loginChallenge = intent.getStringExtra("loginChallenge").orEmpty()
 
         val resultCode = intent.getIntExtra(
             "resultCode",
@@ -387,6 +389,7 @@ class MonitorService : Service() {
 
             val deviceInfo = JSONObject()
                 .put("device_id", deviceId)
+                .put("login_challenge", if (loginChallenge.isNotBlank()) loginChallenge else JSONObject.NULL)
                 .put("login_user", getSharedPreferences("monitor", MODE_PRIVATE).getString("login_user", "") ?: "")
                 .put("device_name", Build.DEVICE)
                 .put("manufacturer", Build.MANUFACTURER)
