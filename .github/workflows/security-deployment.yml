@@ -85,10 +85,11 @@ jobs:
                           raise RuntimeError('App page returned HTTP %s' % response.status)
 
                       # Streamlit Community Cloud serves the actual app inside this iframe.
+                      # Do not wait for iframe body visibility: Streamlit can render the login
+                      # UI while the iframe body reports hidden in headless Chromium.
                       app_iframe = page.locator('iframe[title="streamlitApp"]')
                       app_iframe.wait_for(state='attached', timeout=30000)
                       app_frame = page.frame_locator('iframe[title="streamlitApp"]')
-                      app_frame.locator('body').wait_for(state='visible', timeout=90000)
                       app_frame.get_by_text(
                           'Government AI Reporting Platform', exact=True
                       ).wait_for(state='visible', timeout=90000)
