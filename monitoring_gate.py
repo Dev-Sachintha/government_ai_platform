@@ -1,8 +1,9 @@
-"""Mandatory device-monitoring gate for Admin and Analyst sessions.
+"""Mandatory device-monitoring gate for Analyst sessions.
 
-The gate is fail-closed: staff access is granted only while the monitoring API
-confirms a fresh heartbeat for the current login challenge. Screen capture still
-requires explicit browser/Android OS consent.
+Only Analyst access is gated: access is granted only while the monitoring API
+confirms a fresh heartbeat for the current login challenge. Admin and regular
+User accounts bypass this gate. Screen capture still requires explicit
+browser/Android OS consent.
 """
 from __future__ import annotations
 
@@ -38,14 +39,20 @@ def _device_kind() -> str:
 
 
 def enforce_staff_monitoring_gate(username: str, role: str) -> bool:
-    """Render the consent/verification step and return True only for live monitoring."""
-    if role not in ("admin", "analyst"):
+    """Return whether access is permitted.
+
+    Only Analysts require verified live monitoring. Admin and regular User
+    accounts bypass this gate, so True means access is permitted, not
+    necessarily that live monitoring is active.
+    """
+    normalized_role = str(role).strip().lower()
+    if normalized_role != "analyst":
         return True
 
     base_url, api_key = _config()
-    st.header("🔐 Mandatory device security monitoring")
+    st.header("🔐 Mandatory Analyst device security monitoring")
     st.warning(
-        "Admin and Analyst access requires live screen monitoring on this device. "
+        "Analyst access requires live screen monitoring on this device. "
         "Your browser/Android system will ask you to approve screen sharing. "
         "No capture starts before you approve it."
     )
@@ -65,7 +72,7 @@ def enforce_staff_monitoring_gate(username: str, role: str) -> bool:
             response = requests.post(
                 f"{base_url}/v1/login/challenge",
                 headers={"X-Monitor-Key": api_key},
-                json={"challenge_id": challenge_id, "login_user": username, "role": role, "kind": kind},
+                json={"challenge_id": challenge_id, "login_user": username, "role": normalized_role, "kind": kind},
                 timeout=12,
             )
             response.raise_for_status()

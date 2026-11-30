@@ -2754,8 +2754,9 @@ def main():
 
     user_role = st.session_state.get("role", "user")
     username = st.session_state.get("current_user", "User")
-    # Admin/Analyst sessions remain locked until the monitoring API confirms
-    # an explicit, live screen-sharing session from this same device.
+    # Only Analyst sessions remain locked until the monitoring API confirms
+    # an explicit, live screen-sharing session from this same device. Admin
+    # and regular User sessions bypass the mandatory monitoring gate.
     if not enforce_staff_monitoring_gate(username, user_role):
         return
     username = st.session_state.get("current_user", "User")
