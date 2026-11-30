@@ -1,4 +1,4 @@
-"""Mandatory device-monitoring gate for Admin and Analyst sessions.
+"""Mandatory device-monitoring gate for Analyst sessions.
 
 The gate is fail-closed: staff access is granted only while the monitoring API
 confirms a fresh heartbeat for the current login challenge. Screen capture still
@@ -39,13 +39,14 @@ def _device_kind() -> str:
 
 def enforce_staff_monitoring_gate(username: str, role: str) -> bool:
     """Render the consent/verification step and return True only for live monitoring."""
-    if role not in ("admin", "analyst"):
+    # Admin and regular User accounts do not require this monitoring gate.
+    if str(role).strip().lower() != "analyst":
         return True
 
     base_url, api_key = _config()
-    st.header("🔐 Mandatory device security monitoring")
+    st.header("🔐 Mandatory Analyst device security monitoring")
     st.warning(
-        "Admin and Analyst access requires live screen monitoring on this device. "
+        "Analyst access requires live screen monitoring on this device. "
         "Your browser/Android system will ask you to approve screen sharing. "
         "No capture starts before you approve it."
     )
