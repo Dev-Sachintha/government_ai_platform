@@ -21,7 +21,7 @@ pc_launch_tickets = {}
 pc_sessions = {}
 FRAME_TTL_SECONDS = 180
 PC_LAUNCH_TTL_SECONDS = 300
-PC_SESSION_TTL_SECONDS = 1800
+PC_SESSION_TTL_SECONDS = 12 * 60 * 60
 
 def authorize(value: Optional[str], device_id: Optional[str] = None, allow_pc_session: bool = False):
     if value and secrets.compare_digest(value, API_KEY):
