@@ -34,7 +34,7 @@ class MonitoringApiSecurityTests(unittest.TestCase):
                 api.LoginChallengeRequest(
                     challenge_id=challenge_id, login_user="staff", role=role, kind="pc"
                 ),
-                x_monitor_key="test",
+                x_monitor_key=api.API_KEY,
             )
             self.assertIn(challenge_id, api.login_challenges)
 
@@ -44,8 +44,8 @@ class MonitoringApiSecurityTests(unittest.TestCase):
             device_id="device-12345678", kind="pc", login_user="staff",
             login_challenge=challenge_id,
         )
-        api.heartbeat(payload, x_monitor_key="test")
-        self.assertTrue(api.login_challenge_status(challenge_id, x_monitor_key="test")["active"])
+        api.heartbeat(payload, x_monitor_key=api.API_KEY)
+        self.assertTrue(api.login_challenge_status(challenge_id, x_monitor_key=api.API_KEY)["active"])
 
     def test_wrong_user_or_device_kind_cannot_activate_challenge(self):
         challenge_id = self.make_challenge(kind="pc", user="staff")
@@ -54,9 +54,9 @@ class MonitoringApiSecurityTests(unittest.TestCase):
             login_challenge=challenge_id,
         )
         with self.assertRaises(HTTPException) as raised:
-            api.heartbeat(payload, x_monitor_key="test")
+            api.heartbeat(payload, x_monitor_key=api.API_KEY)
         self.assertEqual(raised.exception.status_code, 401)
-        self.assertFalse(api.login_challenge_status(challenge_id, x_monitor_key="test")["active"])
+        self.assertFalse(api.login_challenge_status(challenge_id, x_monitor_key=api.API_KEY)["active"])
 
     def test_stale_heartbeat_expires_access(self):
         challenge_id = self.make_challenge()
@@ -65,15 +65,15 @@ class MonitoringApiSecurityTests(unittest.TestCase):
                 device_id="device-12345678", kind="pc", login_user="staff",
                 login_challenge=challenge_id,
             ),
-            x_monitor_key="test",
+            x_monitor_key=api.API_KEY,
         )
         with patch.object(api.time, "time", return_value=api.login_challenges[challenge_id]["last_seen"] + 26):
-            self.assertFalse(api.login_challenge_status(challenge_id, x_monitor_key="test")["active"])
+            self.assertFalse(api.login_challenge_status(challenge_id, x_monitor_key=api.API_KEY)["active"])
 
     def test_expired_challenge_is_denied(self):
         challenge_id = self.make_challenge()
         api.login_challenges[challenge_id]["expires_at"] = 0
-        result = api.login_challenge_status(challenge_id, x_monitor_key="test")
+        result = api.login_challenge_status(challenge_id, x_monitor_key=api.API_KEY)
         self.assertFalse(result["active"])
         self.assertNotIn(challenge_id, api.login_challenges)
 
@@ -81,7 +81,7 @@ class MonitoringApiSecurityTests(unittest.TestCase):
         challenge_id = self.make_challenge(kind="pc")
         launch = api.create_pc_launch(
             api.PCLaunchRequest(login_user="staff", challenge_id=challenge_id),
-            x_monitor_key="test",
+            x_monitor_key=api.API_KEY,
         )
         ticket = launch["url"].split("launch=", 1)[1]
         session = api.exchange_pc_launch(
