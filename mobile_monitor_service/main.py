@@ -177,9 +177,6 @@ def heartbeat(payload: Heartbeat, x_monitor_key: Optional[str] = Header(default=
     with lock:
         item = payload.model_dump()
         item["kind"] = "pc" if item.get("kind") == "pc" else "android"
-        item["last_seen"] = now
-        item["online"] = True
-        devices[payload.device_id] = item
         if payload.login_challenge:
             challenge = login_challenges.get(payload.login_challenge)
             if (not challenge or challenge["expires_at"] <= time.time()
@@ -188,6 +185,9 @@ def heartbeat(payload: Heartbeat, x_monitor_key: Optional[str] = Header(default=
                 raise HTTPException(status_code=401, detail="Invalid or expired login challenge.")
             challenge["device_id"] = payload.device_id
             challenge["last_seen"] = time.time()
+        item["last_seen"] = now
+        item["online"] = True
+        devices[payload.device_id] = item
     return {"ok": True, "last_seen": now}
 
 @app.post("/v1/frame")
