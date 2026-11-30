@@ -57,6 +57,7 @@ jobs:
         run: |
           python - <<'PY'
           import os, sys, time
+          from pathlib import Path
           from urllib.parse import urlparse
           from playwright.sync_api import sync_playwright
 
@@ -67,12 +68,19 @@ jobs:
               sys.exit(1)
 
           last_error = None
+          diagnostics = []
           with sync_playwright() as playwright:
               browser = playwright.chromium.launch()
               for attempt in range(1, 4):
                   page = browser.new_page()
+                  page.on('pageerror', lambda error: diagnostics.append('pageerror: ' + str(error)[:300]))
+                  page.on('console', lambda msg: diagnostics.append('console error: ' + msg.text[:300]) if msg.type == 'error' else None)
                   try:
                       response = page.goto(app_url, wait_until='domcontentloaded', timeout=90000)
+                      status = response.status if response is not None else 'no main document response'
+                      print('Attempt %s: main document status=%s, final host=%s' % (
+                          attempt, status, urlparse(page.url).netloc
+                      ))
                       if response is not None and response.status >= 400:
                           raise RuntimeError('App page returned HTTP %s' % response.status)
                       page.locator('[data-testid="stAppViewContainer"]').wait_for(
@@ -87,10 +95,27 @@ jobs:
                   except Exception as exc:
                       last_error = type(exc).__name__ + ': ' + str(exc)
                       print('Attempt %s/3 failed: %s' % (attempt, last_error[:500]))
+                      try:
+                          Path('browser-failure.png').write_bytes(page.screenshot(full_page=True))
+                          Path('browser-failure.html').write_text(page.content(), encoding='utf-8')
+                          print('Saved browser screenshot and DOM snapshot for diagnosis.')
+                      except Exception as diagnostic_error:
+                          print('Could not save browser diagnostics: ' + str(diagnostic_error)[:200])
                       page.close()
                       if attempt < 3:
                           time.sleep(15)
               browser.close()
+          print('Browser console diagnostics: ' + repr(diagnostics[-20:]))
           print('Deployment verification failed: ' + str(last_error))
           sys.exit(1)
           PY
+      - name: Upload browser failure diagnostics
+        if: ${{ failure() && env.STREAMLIT_APP_URL != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: streamlit-browser-failure-diagnostics
+          path: |
+            browser-failure.png
+            browser-failure.html
+          if-no-files-found: ignore
+          retention-days: 3
