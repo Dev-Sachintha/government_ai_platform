@@ -30,8 +30,10 @@ def _device_kind() -> str:
         ua = str(st.context.headers.get("User-Agent", "")).lower()
     except Exception:
         ua = ""
-    if any(x in ua for x in ("android", "iphone", "ipad", "ipod", "mobile")):
+    if "android" in ua:
         return "android"
+    if any(x in ua for x in ("iphone", "ipad", "ipod", "mobile")):
+        return "unsupported"
     return "pc"
 
 
@@ -52,6 +54,9 @@ def enforce_staff_monitoring_gate(username: str, role: str) -> bool:
         return False
 
     kind = _device_kind()
+    if kind == "unsupported":
+        st.error("This mobile operating system is not supported by the approved monitoring companion. Access remains blocked; use a supported Android device or a PC.")
+        return False
     state_key = "mandatory_monitoring_challenge"
     challenge = st.session_state.get(state_key)
     if not isinstance(challenge, dict) or challenge.get("username") != username or challenge.get("kind") != kind:
