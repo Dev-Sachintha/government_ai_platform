@@ -2766,7 +2766,7 @@ def _staff_screen_monitor_gate(username: str, role: str) -> bool:
             frame = requests.get(
                 f"{base_url}/v1/devices/{device.get('device_id')}/frame",
                 headers={"X-Monitor-Key": api_key}, timeout=8)
-            if frame.status_code == 200 and frame.content.startswith(b"\\xff\\xd8"):
+            if frame.status_code == 200 and frame.content.startswith(b"\xff\xd8"):
                 st.success("✅ This account's screen is actively shared and verified.")
                 st.caption(f"Device: {device.get('device_name', 'Device')} • Last heartbeat: {device.get('last_seen', '—')}")
                 return True
