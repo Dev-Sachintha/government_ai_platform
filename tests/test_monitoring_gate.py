@@ -32,8 +32,8 @@ class MonitoringGateTests(unittest.TestCase):
              patch.object(monitoring_gate, "_device_kind", return_value="pc"), \
              patch.object(monitoring_gate.st, "session_state", self.state), \
              patch.object(monitoring_gate.st, "header"), patch.object(monitoring_gate.st, "warning"), \
-             patch.object(monitoring_gate.st, "link_button"), patch.object(monitoring_gate.st, "markdown"), \
-             patch.object(monitoring_gate.st, "caption"), patch.object(monitoring_gate.st, "info"), \
+             patch.object(monitoring_gate.st, "link_button"), patch.object(monitoring_gate.st, "button", return_value=False), \
+             patch.object(monitoring_gate.st, "markdown"), patch.object(monitoring_gate.st, "caption"), patch.object(monitoring_gate.st, "info"), \
              patch.object(monitoring_gate.st, "success"), patch.object(monitoring_gate.st, "fragment", return_value=lambda fn: fn), \
              patch.object(monitoring_gate, "st_autorefresh"), \
              patch.object(monitoring_gate.requests, "get", return_value=response):
@@ -51,8 +51,8 @@ class MonitoringGateTests(unittest.TestCase):
              patch.object(monitoring_gate, "_device_kind", return_value="pc"), \
              patch.object(monitoring_gate.st, "session_state", self.state), \
              patch.object(monitoring_gate.st, "header"), patch.object(monitoring_gate.st, "warning"), \
-             patch.object(monitoring_gate.st, "link_button"), patch.object(monitoring_gate.st, "markdown"), \
-             patch.object(monitoring_gate.st, "caption"), patch.object(monitoring_gate.st, "success"), \
+             patch.object(monitoring_gate.st, "link_button"), patch.object(monitoring_gate.st, "button", return_value=False), \
+             patch.object(monitoring_gate.st, "markdown"), patch.object(monitoring_gate.st, "caption"), patch.object(monitoring_gate.st, "success"), \
              patch.object(monitoring_gate.st, "fragment", return_value=lambda fn: fn), \
              patch.object(monitoring_gate.requests, "get", return_value=response):
             self.assertTrue(monitoring_gate.enforce_staff_monitoring_gate("staff", "admin"))
