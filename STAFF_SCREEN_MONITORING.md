@@ -54,3 +54,7 @@ The tests cover device classification, role exemptions, fail-closed behavior and
 ## Important operational note
 
 The monitor API currently keeps device heartbeats and frames in process memory. Deploy it as a single instance or move session state to shared storage before horizontal scaling. The gate fails closed if the service is unavailable, the device goes offline, the user does not consent, or no recent frame is available.
+
+## Security limitation before production merge
+
+The current companion heartbeat carries the platform username as device metadata and the PC launch ticket is one-time. The Android username field is not yet backed by a per-user cryptographic enrollment credential. Therefore, matching `login_user` is an operational gate, not strong proof of device ownership. Before enabling this as a high-assurance security control in production, add per-user signed enrollment/session tokens for Android and bind them to the authenticated platform session. Do not treat a client-supplied username as an authentication factor.
