@@ -150,7 +150,7 @@
     try {
       if (Date.now() - lastHb > HEARTBEAT_MS) {
         const hb = await heartbeat();
-        if (hb.status === 401) { await stop('The pairing key was rejected by the server.', true); return; }
+        if (!hb.ok) { await stop('The monitoring heartbeat was rejected (HTTP ' + hb.status + ').', true); return; }
       }
       const f = await grab();
       if (!f.w || !f.h) return;
