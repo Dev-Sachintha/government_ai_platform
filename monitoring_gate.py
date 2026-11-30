@@ -90,8 +90,13 @@ def enforce_staff_monitoring_gate(username: str, role: str) -> bool:
 
     if kind == "pc":
         st.markdown("**Computer detected:** open the secure link below on this same computer, then approve the browser screen-sharing prompt.")
-        st.link_button("🖥️ Open PC Screen Consent", challenge["share_url"])
-        if st.button("Generate a fresh PC consent link", key="refresh_pc_monitor_link"):
+        if challenge.get("share_link_refreshed"):
+            st.success("A new one-time PC consent link was generated. Open it using the button below.")
+            link_label = "🖥️ Open New PC Consent Link"
+        else:
+            link_label = "🖥️ Open PC Screen Consent"
+        st.link_button(link_label, challenge["share_url"])
+        if st.button("Generate a new PC consent link", key="refresh_pc_monitor_link"):
             try:
                 launch = requests.post(
                     f"{base_url}/v1/pc/launch",
@@ -104,6 +109,7 @@ def enforce_staff_monitoring_gate(username: str, role: str) -> bool:
                 if not launch_url.startswith("https://"):
                     launch_url = base_url + launch_url
                 challenge["share_url"] = launch_url
+                challenge["share_link_refreshed"] = True
                 st.session_state[state_key] = challenge
                 st.rerun()
             except Exception:
