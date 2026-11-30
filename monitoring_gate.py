@@ -86,6 +86,23 @@ def enforce_staff_monitoring_gate(username: str, role: str) -> bool:
     if kind == "pc":
         st.markdown("**Computer detected:** open the secure link below on this same computer, then approve the browser screen-sharing prompt.")
         st.link_button("🖥️ Open PC Screen Consent", challenge["share_url"])
+        if st.button("Generate a fresh PC consent link", key="refresh_pc_monitor_link"):
+            try:
+                launch = requests.post(
+                    f"{base_url}/v1/pc/launch",
+                    headers={"X-Monitor-Key": api_key},
+                    json={"login_user": username, "challenge_id": challenge["id"]},
+                    timeout=12,
+                )
+                launch.raise_for_status()
+                launch_url = str(launch.json().get("url", ""))
+                if not launch_url.startswith("https://"):
+                    launch_url = base_url + launch_url
+                challenge["share_url"] = launch_url
+                st.session_state[state_key] = challenge
+                st.rerun()
+            except Exception:
+                st.error("Could not generate a new consent link. Access remains blocked.")
         st.caption("Choose the screen/window you intend to share. Keep sharing active while using the platform.")
     else:
         st.markdown("**Mobile device detected:** open the Government AI Mobile Monitor companion app and approve Android's screen-capture prompt.")
@@ -99,6 +116,23 @@ def enforce_staff_monitoring_gate(username: str, role: str) -> bool:
             timeout=8,
         )
         if status.ok and status.json().get("active") is True:
+            @st.fragment(run_every=5)
+            def _monitoring_watchdog():
+                try:
+                    live_check = requests.get(
+                        f"{base_url}/v1/login/status/{challenge['id']}",
+                        headers={"X-Monitor-Key": api_key},
+                        timeout=6,
+                    )
+                    still_live = live_check.ok and live_check.json().get("active") is True
+                except requests.RequestException:
+                    still_live = False
+                if not still_live:
+                    st.session_state["mandatory_monitoring_verified"] = False
+                    st.error("Screen monitoring stopped or the heartbeat was lost. Staff access is being locked.")
+                    st.rerun()
+
+            _monitoring_watchdog()
             st.success("Live monitoring verified. Staff access is enabled for this active session.")
             st.session_state["mandatory_monitoring_verified"] = True
             return True
