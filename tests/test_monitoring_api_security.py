@@ -96,6 +96,50 @@ class MonitoringApiSecurityTests(unittest.TestCase):
         with patch.object(api.time, "time", return_value=api.login_challenges[challenge_id]["last_seen"] + 26):
             self.assertFalse(api.login_challenge_status(challenge_id, x_monitor_key=api.API_KEY)["active"])
 
+    def test_explicit_stop_revokes_challenge_immediately_and_blocks_late_heartbeats(self):
+        challenge_id = self.make_challenge(kind="android", user="staff")
+        device_id = "android-device-123"
+        api.heartbeat(
+            api.Heartbeat(
+                device_id=device_id, kind="android", login_user="staff",
+                login_challenge=challenge_id,
+            ),
+            x_monitor_key=api.API_KEY,
+        )
+        result = api.stop_login_monitoring(
+            api.StopLoginMonitoring(challenge_id=challenge_id, device_id=device_id),
+            x_monitor_key=api.API_KEY,
+        )
+        self.assertFalse(result["active"])
+        status = api.login_challenge_status(challenge_id, x_monitor_key=api.API_KEY)
+        self.assertFalse(status["active"])
+        self.assertEqual(status["reason"], "stopped")
+        with self.assertRaises(HTTPException):
+            api.heartbeat(
+                api.Heartbeat(
+                    device_id=device_id, kind="android", login_user="staff",
+                    login_challenge=challenge_id,
+                ),
+                x_monitor_key=api.API_KEY,
+            )
+
+    def test_another_device_cannot_stop_a_login_challenge(self):
+        challenge_id = self.make_challenge(kind="android", user="staff")
+        api.heartbeat(
+            api.Heartbeat(
+                device_id="android-device-123", kind="android", login_user="staff",
+                login_challenge=challenge_id,
+            ),
+            x_monitor_key=api.API_KEY,
+        )
+        with self.assertRaises(HTTPException) as raised:
+            api.stop_login_monitoring(
+                api.StopLoginMonitoring(challenge_id=challenge_id, device_id="other-device-123"),
+                x_monitor_key=api.API_KEY,
+            )
+        self.assertEqual(raised.exception.status_code, 403)
+        self.assertTrue(api.login_challenge_status(challenge_id, x_monitor_key=api.API_KEY)["active"])
+
     def test_expired_challenge_is_denied(self):
         challenge_id = self.make_challenge()
         api.login_challenges[challenge_id]["expires_at"] = 0
