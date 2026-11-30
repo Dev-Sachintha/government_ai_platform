@@ -14,16 +14,13 @@ class MonitoringApiSecurityTests(unittest.TestCase):
         api.pc_launch_tickets.clear()
         api.pc_sessions.clear()
         api.devices.clear()
-        self.auth = patch.object(api, "authorize", return_value=None)
-        self.auth.start()
-        self.addCleanup(self.auth.stop)
 
     def make_challenge(self, kind="pc", role="admin", user="staff"):
         challenge_id = "c" * 48
         payload = api.LoginChallengeRequest(
             challenge_id=challenge_id, login_user=user, role=role, kind=kind
         )
-        api.create_login_challenge(payload, x_monitor_key="test")
+        api.create_login_challenge(payload, x_monitor_key=api.API_KEY)
         return challenge_id
 
     def test_only_admin_and_analyst_roles_can_create_challenges(self):
@@ -92,7 +89,8 @@ class MonitoringApiSecurityTests(unittest.TestCase):
         )
         token = session["session_token"]
         self.assertEqual(session["challenge_id"], challenge_id)
-        api.authorize(token, "different-device", allow_pc_session=True) if False else None
+        with self.assertRaises(HTTPException):
+            api.authorize(token, "different-device", allow_pc_session=True)
         api.pc_sessions[token]["expires_at"] = 0
         with self.assertRaises(HTTPException):
             api.authorize(token, "device-12345678", allow_pc_session=True)
