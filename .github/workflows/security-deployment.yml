@@ -83,13 +83,17 @@ jobs:
                       ))
                       if response is not None and response.status >= 400:
                           raise RuntimeError('App page returned HTTP %s' % response.status)
-                      page.locator('[data-testid="stAppViewContainer"]').wait_for(
-                          state='visible', timeout=90000
-                      )
-                      page.locator('[data-testid="stMain"]').wait_for(
-                          state='visible', timeout=30000
-                      )
-                      print('Streamlit browser smoke test passed: app container rendered.')
+
+                      # Streamlit Community Cloud serves the actual app inside this iframe.
+                      app_iframe = page.locator('iframe[title="streamlitApp"]')
+                      app_iframe.wait_for(state='attached', timeout=30000)
+                      app_frame = page.frame_locator('iframe[title="streamlitApp"]')
+                      app_frame.locator('body').wait_for(state='visible', timeout=90000)
+                      app_frame.get_by_text(
+                          'Government AI Reporting Platform', exact=True
+                      ).wait_for(state='visible', timeout=90000)
+
+                      print('Streamlit browser smoke test passed: embedded app login rendered.')
                       browser.close()
                       sys.exit(0)
                   except Exception as exc:
