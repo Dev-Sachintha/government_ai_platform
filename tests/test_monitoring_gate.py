@@ -28,6 +28,24 @@ class MonitoringGateTests(unittest.TestCase):
              patch.object(monitoring_gate.st, "error"):
             self.assertFalse(monitoring_gate.enforce_staff_monitoring_gate("analyst", "analyst"))
 
+    def test_capitalized_analyst_role_is_normalized_for_monitoring_api(self):
+        challenge_response = MagicMock()
+        challenge_response.raise_for_status.return_value = None
+        status_response = MagicMock()
+        status_response.ok = True
+        status_response.json.return_value = {"active": False}
+        with patch.object(monitoring_gate, "_config", return_value=("https://monitor.example", "x" * 40)), \
+             patch.object(monitoring_gate, "_device_kind", return_value="android"), \
+             patch.object(monitoring_gate.st, "session_state", self.state), \
+             patch.object(monitoring_gate.st, "header"), patch.object(monitoring_gate.st, "warning"), \
+             patch.object(monitoring_gate.st, "markdown"), patch.object(monitoring_gate.st, "caption"), \
+             patch.object(monitoring_gate.st, "link_button"), patch.object(monitoring_gate.st, "info"), \
+             patch.object(monitoring_gate, "st_autorefresh"), \
+             patch.object(monitoring_gate.requests, "post", return_value=challenge_response) as post, \
+             patch.object(monitoring_gate.requests, "get", return_value=status_response):
+            self.assertFalse(monitoring_gate.enforce_staff_monitoring_gate("staff", " Analyst "))
+        self.assertEqual(post.call_args.kwargs["json"]["role"], "analyst")
+
     def test_status_must_be_active(self):
         self.state["mandatory_monitoring_challenge"] = {
             "id": "challenge", "username": "staff", "kind": "pc",
