@@ -58,6 +58,32 @@ class MonitoringApiSecurityTests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 401)
         self.assertFalse(api.login_challenge_status(challenge_id, x_monitor_key=api.API_KEY)["active"])
 
+    def test_pc_session_cannot_be_reused_for_another_login_challenge(self):
+        challenge_id = self.make_challenge(kind="pc")
+        other_id = "d" * 48
+        api.create_login_challenge(
+            api.LoginChallengeRequest(
+                challenge_id=other_id, login_user="staff", role="analyst", kind="pc"
+            ),
+            x_monitor_key=api.API_KEY,
+        )
+        launch = api.create_pc_launch(
+            api.PCLaunchRequest(login_user="staff", challenge_id=challenge_id),
+            x_monitor_key=api.API_KEY,
+        )
+        ticket = launch["url"].split("launch=", 1)[1]
+        session = api.exchange_pc_launch(
+            api.PCSessionRequest(launch=ticket, device_id="device-12345678")
+        )
+        with self.assertRaises(HTTPException):
+            api.heartbeat(
+                api.Heartbeat(
+                    device_id="device-12345678", kind="pc", login_user="staff",
+                    login_challenge=other_id,
+                ),
+                x_monitor_key=session["session_token"],
+            )
+
     def test_stale_heartbeat_expires_access(self):
         challenge_id = self.make_challenge()
         api.heartbeat(
