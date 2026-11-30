@@ -24,6 +24,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -64,6 +65,7 @@ class MonitorService : Service() {
     }
 
     @Volatile private var isCapturing = false
+    @Volatile private var stopSignalSent = false
 
     private val captureTask = object : Runnable {
 
@@ -256,6 +258,7 @@ class MonitorService : Service() {
 
                 override fun onStop() {
                     isCapturing = false
+                    revokeLoginChallenge()
                     stopSelf()
                 }
             },
@@ -466,9 +469,38 @@ class MonitorService : Service() {
         }
     }
 
+    private fun revokeLoginChallenge() {
+        if (loginChallenge.isBlank() || stopSignalSent || baseUrl.isBlank() || apiKey.isBlank()) return
+        stopSignalSent = true
+        val payload = JSONObject()
+            .put("challenge_id", loginChallenge)
+            .put("device_id", deviceId)
+            .toString()
+            .toRequestBody("application/json".toMediaType())
+        val request = Request.Builder()
+            .url("$baseUrl/v1/login/stop")
+            .header("X-Monitor-Key", apiKey)
+            .post(payload)
+            .build()
+        // Never block Android's main thread while notifying the server.
+        client.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                setStatus("Sharing stopped; server will expire the monitoring heartbeat.")
+            }
+            override fun onResponse(call: Call, response: Response) {
+                response.use {
+                    if (!it.isSuccessful) {
+                        setStatus("Sharing stopped; server will expire the monitoring heartbeat.")
+                    }
+                }
+            }
+        })
+    }
+
     private fun stopSharing() {
 
         isCapturing = false
+        revokeLoginChallenge()
 
         handler.removeCallbacks(captureTask)
 
