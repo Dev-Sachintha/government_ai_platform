@@ -120,6 +120,11 @@ def enforce_staff_monitoring_gate(username: str, role: str) -> bool:
             headers={"X-Monitor-Key": api_key},
             timeout=8,
         )
+        if status.ok and status.json().get("reason") == "stopped":
+            # Rotate explicitly revoked challenges before showing the next consent link.
+            st.session_state.pop(state_key, None)
+            st.session_state["mandatory_monitoring_verified"] = False
+            st.rerun()
         if status.ok and status.json().get("active") is True:
             @st.fragment(run_every=5)
             def _monitoring_watchdog():
@@ -135,7 +140,7 @@ def enforce_staff_monitoring_gate(username: str, role: str) -> bool:
                 if not still_live:
                     st.session_state["mandatory_monitoring_verified"] = False
                     st.error("Screen monitoring stopped or the heartbeat was lost. Staff access is being locked.")
-                    st.rerun()
+                    st.rerun(scope="app")
 
             _monitoring_watchdog()
             st.success("Live monitoring verified. Staff access is enabled for this active session.")
