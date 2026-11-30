@@ -171,8 +171,13 @@ def health():
 @app.post("/v1/heartbeat")
 def heartbeat(payload: Heartbeat, x_monitor_key: Optional[str] = Header(default=None)):
     authorize(x_monitor_key, payload.device_id, allow_pc_session=True)
-    if x_monitor_key and not secrets.compare_digest(x_monitor_key, API_KEY) and payload.kind != "pc":
-        raise HTTPException(status_code=403, detail="PC session tokens are restricted to PC devices.")
+    if x_monitor_key and not secrets.compare_digest(x_monitor_key, API_KEY):
+        if payload.kind != "pc":
+            raise HTTPException(status_code=403, detail="PC session tokens are restricted to PC devices.")
+        with lock:
+            session = pc_sessions.get(x_monitor_key)
+            if session and session.get("challenge_id") != payload.login_challenge:
+                raise HTTPException(status_code=401, detail="PC session does not match this login challenge.")
     now = datetime.now(timezone.utc).isoformat()
     with lock:
         item = payload.model_dump()
