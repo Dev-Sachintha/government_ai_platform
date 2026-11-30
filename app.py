@@ -2728,6 +2728,88 @@ def _show_product_tour(db_path, username, role):
             st.rerun()
 
 
+
+def _staff_screen_monitor_gate(username: str, role: str) -> bool:
+    """Block Admin/Analyst access until this browser's own screen is visibly shared."""
+    if role not in ("admin", "analyst"):
+        return True
+    try:
+        user_agent = str(st.context.headers.get("User-Agent", ""))
+    except Exception:
+        user_agent = ""
+    from staff_monitor_gate import detect_device_kind, matching_online_device
+    kind = detect_device_kind(user_agent)
+    base_url, api_key = _mobile_monitor_config()
+
+    st.title("🔒 Mandatory Screen Monitoring")
+    st.error(
+        "Admin and Analyst access is locked until this device is actively sharing its screen. "
+        "Screen capture starts only after you approve the Android or browser system prompt."
+    )
+    st.info(
+        f"Detected sign-in device: **{'Mobile phone / tablet' if kind == 'android' else 'PC'}**. "
+        "Only this device type is required (Option A)."
+    )
+    if not base_url or len(api_key) < 32:
+        st.error(
+            "Screen monitoring is not configured. Access remains locked. Configure "
+            "MOBILE_MONITOR_API_URL and MOBILE_MONITOR_API_KEY in Streamlit Secrets, "
+            "and use the same API key on the monitor service."
+        )
+        return False
+    try:
+        response = requests.get(f"{base_url}/v1/devices",
+            headers={"X-Monitor-Key": api_key}, timeout=8)
+        response.raise_for_status()
+        device = matching_online_device(response.json().get("devices", []), username, kind)
+        if device:
+            frame = requests.get(
+                f"{base_url}/v1/devices/{device.get('device_id')}/frame",
+                headers={"X-Monitor-Key": api_key}, timeout=8)
+            if frame.status_code == 200 and frame.content.startswith(b"\xff\xd8"):
+                st.success("✅ This account's screen is actively shared and verified.")
+                st.caption(f"Device: {device.get('device_name', 'Device')} • Last heartbeat: {device.get('last_seen', '—')}")
+                return True
+        else:
+            st.warning("No active screen share was found for this account and device type. Start monitoring below.")
+    except Exception as exc:
+        st.error(f"Cannot verify screen monitoring. Access remains locked: {exc}")
+
+    if kind == "android":
+        from urllib.parse import urlencode
+        launch_uri = "govmonitor://monitor?" + urlencode({"login_user": username, "service_url": base_url})
+        st.markdown("### 📱 Start Android screen monitoring")
+        st.write(
+            "Open the companion app, choose **Auto Screen Monitoring**, and approve Android's "
+            "screen-capture permission. The companion must already have its monitor URL and "
+            "pairing key saved in Connection Settings."
+        )
+        st.link_button("📱 Open Government AI Mobile Monitor", launch_uri, use_container_width=True)
+        st.caption("After approving screen sharing, return here. The connection is checked automatically.")
+    else:
+        launch_key = f"staff_pc_monitor_launch_{username.casefold()}"
+        st.markdown("### 💻 Start PC screen monitoring")
+        if st.button("Generate secure PC monitoring link", type="primary", key="staff_pc_monitor_create"):
+            try:
+                launch = requests.post(f"{base_url}/v1/pc/launch",
+                    headers={"X-Monitor-Key": api_key},
+                    json={"login_user": str(username)[:80]}, timeout=10)
+                launch.raise_for_status()
+                launch_url = str(launch.json().get("url") or "")
+                if launch_url.startswith("/"):
+                    launch_url = base_url + launch_url
+                if not launch_url.startswith("https://"):
+                    raise ValueError("Monitor service returned an invalid HTTPS launch URL.")
+                st.session_state[launch_key] = launch_url
+            except Exception as exc:
+                st.error(f"Could not create the PC monitoring link: {exc}")
+        if st.session_state.get(launch_key):
+            st.link_button("🖥️ Open PC Screen Sharing", st.session_state[launch_key], use_container_width=True)
+            st.write("In the new tab, click **Start sharing this screen**, choose a screen/window, approve the browser prompt, then return here.")
+    st_autorefresh(interval=5000, key=f"staff_monitor_gate_refresh_{username.casefold()}")
+    return False
+
+
 def main():
     st.set_page_config(
         page_title="Government AI Workspace", page_icon="💬", layout="wide"
@@ -2784,6 +2866,11 @@ def main():
                 conn.execute("UPDATE security_onboarding SET required=0,updated_at=CURRENT_TIMESTAMP WHERE username=? COLLATE NOCASE",(username,))
             save_now()
             st.rerun()
+        return
+
+    # Mandatory device-specific screen sharing gate for Admin and Analyst sessions.
+    # Ordinary User accounts are intentionally unaffected.
+    if not _staff_screen_monitor_gate(username, user_role):
         return
 
     # Background ticker. It used to re-run the WHOLE page every second (st_autorefresh); a re-run that arrives

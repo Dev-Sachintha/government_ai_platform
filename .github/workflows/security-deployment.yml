@@ -26,8 +26,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install pytest streamlit pyotp cryptography 'qrcode[pil]'
-      - name: Run security regression tests
-        run: python -m pytest -q tests/test_auth_security.py
+      - name: Compile changed Python modules
+        run: python -m compileall -q app.py staff_monitor_gate.py mobile_monitor_service/main.py
+      - name: Run security and monitoring regression tests
+        run: python -m pytest -q tests/test_auth_security.py tests/test_staff_monitor_gate.py
 
   deployment-smoke-test:
     name: Streamlit deployment verification
@@ -65,5 +67,42 @@ jobs:
               print('Attempt %s/8 failed: %s' % (attempt, last_error))
               time.sleep(15)
           print('Deployment verification failed: ' + str(last_error))
+          sys.exit(1)
+          PY
+
+  monitor-service-smoke-test:
+    name: Mobile monitor API deployment verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      MONITOR_HEALTH_URL: ${{ secrets.MOBILE_MONITOR_HEALTH_URL }}
+    steps:
+      - name: Skip monitor check when URL secret is not configured
+        if: ${{ env.MONITOR_HEALTH_URL == '' }}
+        run: echo 'Set MOBILE_MONITOR_HEALTH_URL to the deployed monitor service base URL to enable this check.'
+      - name: Verify monitor API health
+        if: ${{ env.MONITOR_HEALTH_URL != '' }}
+        env:
+          HEALTH_URL: ${{ env.MONITOR_HEALTH_URL }}
+        run: |
+          python - <<'PY'
+          import os, sys, time, urllib.request
+          url = os.environ['HEALTH_URL'].strip().rstrip('/') + '/health'
+          if not url.startswith('https://'):
+              print('MOBILE_MONITOR_HEALTH_URL must be an https URL.')
+              sys.exit(1)
+          error = None
+          for attempt in range(1, 9):
+              try:
+                  with urllib.request.urlopen(url, timeout=15) as response:
+                      if response.status == 200 and b'"status"' in response.read(4096):
+                          print('Monitor API reachable: HTTP 200')
+                          sys.exit(0)
+                      error = 'Unexpected health response'
+              except Exception as exc:
+                  error = type(exc).__name__ + ': ' + str(exc)
+              print(f'Attempt {attempt}/8 failed: {error}')
+              time.sleep(10)
+          print('Monitor API verification failed: ' + str(error))
           sys.exit(1)
           PY
