@@ -47,6 +47,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
 
         val prefs = getSharedPreferences("monitor", MODE_PRIVATE)
+        val autoStartForLogin = intent?.data?.getQueryParameter("challenge_id").orEmpty().isNotBlank()
         applyPlatformLaunch(intent)
 
         val layout = LinearLayout(this).apply {
@@ -246,6 +247,12 @@ class MainActivity : Activity() {
                 Toast.LENGTH_SHORT
             ).show()
         }
+
+        // A staff login deep-link opens the Android system consent prompt immediately.
+        // Android still requires the user to approve MediaProjection explicitly.
+        if (autoStartForLogin) {
+            beginScreenSharing()
+        }
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -262,10 +269,12 @@ class MainActivity : Activity() {
         if (uri.scheme != "govmonitor" || uri.host != "monitor") return
         val user = uri.getQueryParameter("login_user")?.trim()?.take(80).orEmpty()
         val serviceUrl = uri.getQueryParameter("service_url")?.trim()?.trimEnd('/').orEmpty()
+        val challengeId = uri.getQueryParameter("challenge_id")?.trim().orEmpty()
         val prefs = getSharedPreferences("monitor", MODE_PRIVATE)
         prefs.edit().apply {
             if (user.isNotBlank()) putString("login_user", user)
             if (serviceUrl.startsWith("https://")) putString("service_url", serviceUrl)
+            if (challengeId.length >= 32) putString("login_challenge", challengeId)
         }.apply()
     }
 
@@ -297,6 +306,10 @@ class MainActivity : Activity() {
                     putExtra(
                         "apiKey",
                         getSharedPreferences("monitor", MODE_PRIVATE).getString("api_key", "")
+                    )
+                    putExtra(
+                        "loginChallenge",
+                        getSharedPreferences("monitor", MODE_PRIVATE).getString("login_challenge", "")
                     )
                 }
 
