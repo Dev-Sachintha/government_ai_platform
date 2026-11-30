@@ -32,42 +32,65 @@ jobs:
   deployment-smoke-test:
     name: Streamlit deployment verification
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     env:
       STREAMLIT_APP_URL: ${{ secrets.STREAMLIT_APP_URL }}
     steps:
       - name: Skip deployment check when URL secret is not configured
         if: ${{ env.STREAMLIT_APP_URL == '' }}
         run: echo 'Set the STREAMLIT_APP_URL repository secret to enable the live deployment smoke test.'
-      - name: Check deployed Streamlit health endpoint
+      - name: Set up Python
+        if: ${{ env.STREAMLIT_APP_URL != '' }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install browser smoke-test dependencies
+        if: ${{ env.STREAMLIT_APP_URL != '' }}
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Verify deployed Streamlit app in a real browser
         if: ${{ env.STREAMLIT_APP_URL != '' }}
         env:
           APP_URL: ${{ env.STREAMLIT_APP_URL }}
         run: |
           python - <<'PY'
-          import os, sys, time, urllib.request
-          base_url = os.environ['APP_URL'].strip().rstrip('/')
-          if not base_url.startswith('https://'):
-              print('STREAMLIT_APP_URL must be an https URL.')
+          import os, sys, time
+          from urllib.parse import urlparse
+          from playwright.sync_api import sync_playwright
+
+          app_url = os.environ['APP_URL'].strip().rstrip('/')
+          parsed = urlparse(app_url)
+          if parsed.scheme != 'https' or not parsed.netloc:
+              print('STREAMLIT_APP_URL must be a valid https URL.')
               sys.exit(1)
-          health_url = base_url + '/_stcore/health'
+
           last_error = None
-          for attempt in range(1, 9):
-              try:
-                  request = urllib.request.Request(
-                      health_url,
-                      headers={'User-Agent': 'GovAI-Deployment-SmokeTest/1.0'},
-                  )
-                  with urllib.request.urlopen(request, timeout=20) as response:
-                      body = response.read(4096).decode('utf-8', 'replace').strip().lower()
-                      if response.status == 200 and body == 'ok':
-                          print('Streamlit health check passed: HTTP 200, body=ok')
-                          sys.exit(0)
-                      last_error = 'Unexpected health response: HTTP %s, body=%r' % (response.status, body[:200])
-              except Exception as exc:
-                  last_error = type(exc).__name__ + ': ' + str(exc)
-              print('Attempt %s/8 failed: %s' % (attempt, last_error))
-              time.sleep(15)
+          with sync_playwright() as playwright:
+              browser = playwright.chromium.launch()
+              for attempt in range(1, 4):
+                  page = browser.new_page()
+                  try:
+                      response = page.goto(app_url, wait_until='domcontentloaded', timeout=90000)
+                      if response is not None and response.status >= 400:
+                          raise RuntimeError('App page returned HTTP %s' % response.status)
+                      page.locator('[data-testid="stAppViewContainer"]').wait_for(
+                          state='visible', timeout=90000
+                      )
+                      page.locator('[data-testid="stMain"]').wait_for(
+                          state='visible', timeout=30000
+                      )
+                      print('Streamlit browser smoke test passed: app container rendered.')
+                      browser.close()
+                      sys.exit(0)
+                  except Exception as exc:
+                      last_error = type(exc).__name__ + ': ' + str(exc)
+                      print('Attempt %s/3 failed: %s' % (attempt, last_error[:500]))
+                      page.close()
+                      if attempt < 3:
+                          time.sleep(15)
+              browser.close()
           print('Deployment verification failed: ' + str(last_error))
           sys.exit(1)
           PY
