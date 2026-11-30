@@ -37,6 +37,7 @@ from holomotion_tab import render_holomotion_tab
 from scan_ui import render_scan_tab
 from math_links import MATH_LINKS, add_many_sources
 from web_sources import add_or_refresh_source, delete_source, list_sources, validate_url
+from monitoring_gate import enforce_staff_monitoring_gate
 
 TIMEOUT_SECONDS = 300
 
@@ -2752,6 +2753,11 @@ def main():
         return
 
     user_role = st.session_state.get("role", "user")
+    username = st.session_state.get("current_user", "User")
+    # Admin/Analyst sessions remain locked until the monitoring API confirms
+    # an explicit, live screen-sharing session from this same device.
+    if not enforce_staff_monitoring_gate(username, user_role):
+        return
     username = st.session_state.get("current_user", "User")
     # Revalidate authorization on every app rerun so disabled accounts lose access promptly.
     _ensure_security_onboarding(db_path, username)

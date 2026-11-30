@@ -32,38 +32,95 @@ jobs:
   deployment-smoke-test:
     name: Streamlit deployment verification
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     env:
       STREAMLIT_APP_URL: ${{ secrets.STREAMLIT_APP_URL }}
     steps:
       - name: Skip deployment check when URL secret is not configured
         if: ${{ env.STREAMLIT_APP_URL == '' }}
         run: echo 'Set the STREAMLIT_APP_URL repository secret to enable the live deployment smoke test.'
-      - name: Check deployed Streamlit app
+      - name: Set up Python
+        if: ${{ env.STREAMLIT_APP_URL != '' }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install browser smoke-test dependencies
+        if: ${{ env.STREAMLIT_APP_URL != '' }}
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Verify deployed Streamlit app in a real browser
         if: ${{ env.STREAMLIT_APP_URL != '' }}
         env:
           APP_URL: ${{ env.STREAMLIT_APP_URL }}
         run: |
           python - <<'PY'
-          import os, sys, time, urllib.request
-          url = os.environ['APP_URL'].strip().rstrip('/')
-          if not url.startswith('https://'):
-              print('STREAMLIT_APP_URL must be an https URL.')
+          import os, sys, time
+          from pathlib import Path
+          from urllib.parse import urlparse
+          from playwright.sync_api import sync_playwright
+
+          app_url = os.environ['APP_URL'].strip().rstrip('/')
+          parsed = urlparse(app_url)
+          if parsed.scheme != 'https' or not parsed.netloc:
+              print('STREAMLIT_APP_URL must be a valid https URL.')
               sys.exit(1)
+
           last_error = None
-          for attempt in range(1, 9):
-              try:
-                  request = urllib.request.Request(url, headers={'User-Agent': 'GovAI-Deployment-SmokeTest/1.0'})
-                  with urllib.request.urlopen(request, timeout=20) as response:
-                      body = response.read(200000).decode('utf-8', 'replace')
-                      if response.status == 200 and ('streamlit' in body.lower() or 'government' in body.lower()):
-                          print('Deployment reachable: HTTP 200')
-                          sys.exit(0)
-                      last_error = 'Unexpected HTTP response: ' + str(response.status)
-              except Exception as exc:
-                  last_error = type(exc).__name__ + ': ' + str(exc)
-              print('Attempt %s/8 failed: %s' % (attempt, last_error))
-              time.sleep(15)
+          diagnostics = []
+          with sync_playwright() as playwright:
+              browser = playwright.chromium.launch()
+              for attempt in range(1, 4):
+                  page = browser.new_page()
+                  page.on('pageerror', lambda error: diagnostics.append('pageerror: ' + str(error)[:300]))
+                  page.on('console', lambda msg: diagnostics.append('console error: ' + msg.text[:300]) if msg.type == 'error' else None)
+                  try:
+                      response = page.goto(app_url, wait_until='domcontentloaded', timeout=90000)
+                      status = response.status if response is not None else 'no main document response'
+                      print('Attempt %s: main document status=%s, final host=%s' % (
+                          attempt, status, urlparse(page.url).netloc
+                      ))
+                      if response is not None and response.status >= 400:
+                          raise RuntimeError('App page returned HTTP %s' % response.status)
+
+                      # Streamlit Community Cloud serves the actual app inside this iframe.
+                      # Do not wait for iframe body visibility: Streamlit can render the login
+                      # UI while the iframe body reports hidden in headless Chromium.
+                      app_iframe = page.locator('iframe[title="streamlitApp"]')
+                      app_iframe.wait_for(state='attached', timeout=30000)
+                      app_frame = page.frame_locator('iframe[title="streamlitApp"]')
+                      app_frame.get_by_text(
+                          'Government AI Reporting Platform', exact=True
+                      ).wait_for(state='visible', timeout=90000)
+
+                      print('Streamlit browser smoke test passed: embedded app login rendered.')
+                      browser.close()
+                      sys.exit(0)
+                  except Exception as exc:
+                      last_error = type(exc).__name__ + ': ' + str(exc)
+                      print('Attempt %s/3 failed: %s' % (attempt, last_error[:500]))
+                      try:
+                          Path('browser-failure.png').write_bytes(page.screenshot(full_page=True))
+                          Path('browser-failure.html').write_text(page.content(), encoding='utf-8')
+                          print('Saved browser screenshot and DOM snapshot for diagnosis.')
+                      except Exception as diagnostic_error:
+                          print('Could not save browser diagnostics: ' + str(diagnostic_error)[:200])
+                      page.close()
+                      if attempt < 3:
+                          time.sleep(15)
+              browser.close()
+          print('Browser console diagnostics: ' + repr(diagnostics[-20:]))
           print('Deployment verification failed: ' + str(last_error))
           sys.exit(1)
           PY
+      - name: Upload browser failure diagnostics
+        if: ${{ failure() && env.STREAMLIT_APP_URL != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: streamlit-browser-failure-diagnostics
+          path: |
+            browser-failure.png
+            browser-failure.html
+          if-no-files-found: ignore
+          retention-days: 3

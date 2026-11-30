@@ -24,6 +24,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -49,6 +50,7 @@ class MonitorService : Service() {
 
     private var baseUrl = ""
     private var apiKey = ""
+    private var loginChallenge = ""
 
     private val deviceId: String by lazy {
 
@@ -63,6 +65,7 @@ class MonitorService : Service() {
     }
 
     @Volatile private var isCapturing = false
+    @Volatile private var stopSignalSent = false
 
     private val captureTask = object : Runnable {
 
@@ -121,6 +124,7 @@ class MonitorService : Service() {
                 stopSelf()
                 return START_NOT_STICKY
             }
+        loginChallenge = intent.getStringExtra("loginChallenge").orEmpty()
 
         val resultCode = intent.getIntExtra(
             "resultCode",
@@ -254,6 +258,7 @@ class MonitorService : Service() {
 
                 override fun onStop() {
                     isCapturing = false
+                    revokeLoginChallenge()
                     stopSelf()
                 }
             },
@@ -303,9 +308,12 @@ class MonitorService : Service() {
     private fun captureAndUpload() {
 
         try {
+            // For a mandatory staff login, validate the challenge heartbeat before
+            // capturing or uploading any screen frame in this cycle.
+            if (loginChallenge.isNotBlank() && !sendHeartbeat()) return
 
             val image = reader?.acquireLatestImage() ?: run {
-                sendHeartbeat()
+                if (loginChallenge.isBlank()) sendHeartbeat()
                 return
             }
 
@@ -355,10 +363,10 @@ class MonitorService : Service() {
             // A temporary frame failure should not crash the service.
         }
 
-        sendHeartbeat()
+        if (loginChallenge.isBlank()) sendHeartbeat()
     }
 
-    private fun sendHeartbeat() {
+    private fun sendHeartbeat(): Boolean {
 
         try {
 
@@ -387,6 +395,7 @@ class MonitorService : Service() {
 
             val deviceInfo = JSONObject()
                 .put("device_id", deviceId)
+                .put("login_challenge", if (loginChallenge.isNotBlank()) loginChallenge else JSONObject.NULL)
                 .put("login_user", getSharedPreferences("monitor", MODE_PRIVATE).getString("login_user", "") ?: "")
                 .put("device_name", Build.DEVICE)
                 .put("manufacturer", Build.MANUFACTURER)
@@ -415,14 +424,19 @@ class MonitorService : Service() {
             client.newCall(request).execute().use { response ->
                 if (response.isSuccessful) {
                     setStatus("Connected - sending (last at ${clock()})")
+                    return true
                 } else {
                     setStatus("Server answered HTTP ${response.code}${httpHint(response.code)}")
+                    if (loginChallenge.isNotBlank()) stopSharing()
+                    return false
                 }
             }
 
         } catch (e: Exception) {
             // Retried on the next cycle, but tell the user why it failed.
             setStatus("Cannot reach the server: ${e.javaClass.simpleName} ${e.message ?: ""}".trim())
+            if (loginChallenge.isNotBlank()) stopSharing()
+            return false
         }
     }
 
@@ -455,9 +469,38 @@ class MonitorService : Service() {
         }
     }
 
+    private fun revokeLoginChallenge() {
+        if (loginChallenge.isBlank() || stopSignalSent || baseUrl.isBlank() || apiKey.isBlank()) return
+        stopSignalSent = true
+        val payload = JSONObject()
+            .put("challenge_id", loginChallenge)
+            .put("device_id", deviceId)
+            .toString()
+            .toRequestBody("application/json".toMediaType())
+        val request = Request.Builder()
+            .url("$baseUrl/v1/login/stop")
+            .header("X-Monitor-Key", apiKey)
+            .post(payload)
+            .build()
+        // Never block Android's main thread while notifying the server.
+        client.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                setStatus("Sharing stopped; server will expire the monitoring heartbeat.")
+            }
+            override fun onResponse(call: Call, response: Response) {
+                response.use {
+                    if (!it.isSuccessful) {
+                        setStatus("Sharing stopped; server will expire the monitoring heartbeat.")
+                    }
+                }
+            }
+        })
+    }
+
     private fun stopSharing() {
 
         isCapturing = false
+        revokeLoginChallenge()
 
         handler.removeCallbacks(captureTask)
 

@@ -13,6 +13,7 @@ if len(API_KEY) < 32:
 app = FastAPI(title="Government AI Platform - Mobile Monitor API", version="1.0.0")
 lock = threading.Lock()
 devices = {}
+login_challenges = {}
 frames = {}
 pc_metrics = {}
 # Short-lived one-time launch tickets; values are held in memory and never expose the API key in a URL.
@@ -20,7 +21,7 @@ pc_launch_tickets = {}
 pc_sessions = {}
 FRAME_TTL_SECONDS = 180
 PC_LAUNCH_TTL_SECONDS = 300
-PC_SESSION_TTL_SECONDS = 1800
+PC_SESSION_TTL_SECONDS = 12 * 60 * 60
 
 def authorize(value: Optional[str], device_id: Optional[str] = None, allow_pc_session: bool = False):
     if value and secrets.compare_digest(value, API_KEY):
@@ -34,7 +35,73 @@ def authorize(value: Optional[str], device_id: Optional[str] = None, allow_pc_se
                 pc_sessions.pop(value, None)
     raise HTTPException(status_code=401, detail="Unauthorized")
 
+
+class LoginChallengeRequest(BaseModel):
+    challenge_id: str = Field(min_length=32, max_length=100)
+    login_user: str = Field(min_length=1, max_length=80)
+    role: str = Field(pattern="^(admin|analyst)$")
+    kind: str = Field(pattern="^(pc|android)$")
+
+
+@app.post("/v1/login/challenge")
+def create_login_challenge(payload: LoginChallengeRequest, x_monitor_key: Optional[str] = Header(default=None)):
+    authorize(x_monitor_key)
+    now = time.time()
+    with lock:
+        for old_id, item in list(login_challenges.items()):
+            if item["expires_at"] <= now:
+                login_challenges.pop(old_id, None)
+        login_challenges[payload.challenge_id] = {
+            "login_user": payload.login_user,
+            "role": payload.role,
+            "kind": payload.kind,
+            "created_at": now,
+            "expires_at": now + 12 * 60 * 60,
+            "last_seen": 0,
+            "device_id": None,
+            "revoked": False,
+        }
+    return {"ok": True, "expires_in": 12 * 60 * 60}
+
+
+@app.get("/v1/login/status/{challenge_id}")
+def login_challenge_status(challenge_id: str, x_monitor_key: Optional[str] = Header(default=None)):
+    authorize(x_monitor_key)
+    now = time.time()
+    with lock:
+        challenge = login_challenges.get(challenge_id)
+        if not challenge or challenge["expires_at"] <= now:
+            login_challenges.pop(challenge_id, None)
+            return {"active": False, "reason": "expired_or_missing"}
+        if challenge.get("revoked"):
+            return {"active": False, "reason": "stopped", "kind": challenge["kind"]}
+        active = bool(challenge["device_id"] and now - challenge["last_seen"] <= 25)
+        return {"active": active, "kind": challenge["kind"], "last_seen_age_seconds":
+                round(now - challenge["last_seen"], 1) if challenge["last_seen"] else None}
+
+
+class StopLoginMonitoring(BaseModel):
+    challenge_id: str = Field(min_length=32, max_length=100)
+    device_id: str = Field(min_length=8, max_length=80)
+
+
+@app.post("/v1/login/stop")
+def stop_login_monitoring(payload: StopLoginMonitoring, x_monitor_key: Optional[str] = Header(default=None)):
+    """Immediately revoke a staff monitoring challenge when the device stops sharing."""
+    authorize(x_monitor_key)
+    with lock:
+        challenge = login_challenges.get(payload.challenge_id)
+        if not challenge:
+            return {"ok": True, "active": False}
+        if challenge.get("device_id") != payload.device_id:
+            raise HTTPException(status_code=403, detail="Device does not own this login challenge.")
+        challenge["revoked"] = True
+        challenge["last_seen"] = 0
+    return {"ok": True, "active": False}
+
+
 class Heartbeat(BaseModel):
+    login_challenge: Optional[str] = Field(default=None, min_length=32, max_length=100)
     device_id: str = Field(min_length=8, max_length=80)
     kind: str = Field(default="android", max_length=20)   # "android" phone or "pc" browser
     device_name: str = Field(default="Android phone", max_length=80)
@@ -48,6 +115,7 @@ class Heartbeat(BaseModel):
 
 class PCLaunchRequest(BaseModel):
     login_user: str = Field(default="User", min_length=1, max_length=80)
+    challenge_id: Optional[str] = Field(default=None, min_length=32, max_length=100)
 
 class PCMetrics(BaseModel):
     device_id: str = Field(min_length=8, max_length=80)
@@ -70,8 +138,13 @@ def create_pc_launch(payload: PCLaunchRequest, x_monitor_key: Optional[str] = He
         for old_ticket, item in list(pc_launch_tickets.items()):
             if item["expires_at"] <= now:
                 pc_launch_tickets.pop(old_ticket, None)
+        if payload.challenge_id:
+            challenge = login_challenges.get(payload.challenge_id)
+            if not challenge or challenge["expires_at"] <= now or challenge["kind"] != "pc" or challenge["login_user"] != payload.login_user:
+                raise HTTPException(status_code=401, detail="Invalid or expired login challenge.")
         pc_launch_tickets[ticket] = {
             "login_user": payload.login_user.strip() or "User",
+            "challenge_id": payload.challenge_id,
             "expires_at": now + PC_LAUNCH_TTL_SECONDS,
         }
     return {"url": "/pc?launch=" + ticket, "expires_in": PC_LAUNCH_TTL_SECONDS}
@@ -92,19 +165,21 @@ def exchange_pc_launch(payload: PCSessionRequest):
             raise HTTPException(status_code=401, detail="Launch link expired or already used.")
         token = secrets.token_urlsafe(32)
         pc_sessions[token] = {"device_id": payload.device_id, "login_user": ticket_data["login_user"],
+                              "challenge_id": ticket_data.get("challenge_id"),
                               "expires_at": now + PC_SESSION_TTL_SECONDS}
         for old_token, item in list(pc_sessions.items()):
             if item["expires_at"] <= now:
                 pc_sessions.pop(old_token, None)
     return {"session_token": token, "expires_in": PC_SESSION_TTL_SECONDS,
-            "login_user": ticket_data["login_user"]}
+            "login_user": ticket_data["login_user"],
+            "challenge_id": ticket_data.get("challenge_id")}
 
 
 @app.get("/pc", response_class=HTMLResponse)
 def pc_share_page(launch: Optional[str] = Query(default=None, max_length=100)):
     """Share page. Auto tickets exchange for a short-lived, device-scoped session; manual mode remains available."""
     page = PC_PAGE.read_text(encoding="utf-8")
-    auto_config = {"enabled": bool(launch), "launch": launch or "", "login_user": ""}
+    auto_config = {"enabled": bool(launch), "launch": launch or "", "login_user": "", "challenge_id": ""}
     page = page.replace("/*__GOV_AUTO_CONFIG__*/", "window.GOV_AUTO_CONFIG = " + json.dumps(auto_config) + ";")
     return HTMLResponse(
         page,
@@ -119,12 +194,26 @@ def health():
 @app.post("/v1/heartbeat")
 def heartbeat(payload: Heartbeat, x_monitor_key: Optional[str] = Header(default=None)):
     authorize(x_monitor_key, payload.device_id, allow_pc_session=True)
-    if x_monitor_key and not secrets.compare_digest(x_monitor_key, API_KEY) and payload.kind != "pc":
-        raise HTTPException(status_code=403, detail="PC session tokens are restricted to PC devices.")
+    if x_monitor_key and not secrets.compare_digest(x_monitor_key, API_KEY):
+        if payload.kind != "pc":
+            raise HTTPException(status_code=403, detail="PC session tokens are restricted to PC devices.")
+        with lock:
+            session = pc_sessions.get(x_monitor_key)
+            if session and session.get("challenge_id") != payload.login_challenge:
+                raise HTTPException(status_code=401, detail="PC session does not match this login challenge.")
     now = datetime.now(timezone.utc).isoformat()
     with lock:
         item = payload.model_dump()
         item["kind"] = "pc" if item.get("kind") == "pc" else "android"
+        if payload.login_challenge:
+            challenge = login_challenges.get(payload.login_challenge)
+            if (not challenge or challenge["expires_at"] <= time.time()
+                    or challenge.get("revoked")
+                    or challenge["kind"] != item["kind"]
+                    or challenge["login_user"] != payload.login_user):
+                raise HTTPException(status_code=401, detail="Invalid or expired login challenge.")
+            challenge["device_id"] = payload.device_id
+            challenge["last_seen"] = time.time()
         item["last_seen"] = now
         item["online"] = True
         devices[payload.device_id] = item
