@@ -110,6 +110,7 @@
     if (!response.ok) throw new Error(response.status === 401 ? 'This one-time link expired or was already used. Generate a new link.' : 'Could not create a secure browser session.');
     const data = await response.json();
     key = data.session_token;
+    autoConfig.challenge_id = data.challenge_id || '';
     nameEl.value = data.login_user || nameEl.value;
   }
 
@@ -127,6 +128,7 @@
         network_type: cut((navigator.connection && navigator.connection.effectiveType) || 'Browser', 40),
         screen_resolution: cut(screen.width + 'x' + screen.height, 40),
         login_user: cut(nameEl.value.trim() || 'User', 80),
+        login_challenge: autoConfig.challenge_id || null,
       }),
     });
     lastHb = Date.now();
