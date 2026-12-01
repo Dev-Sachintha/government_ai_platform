@@ -32,3 +32,20 @@ def test_existing_holomotion_features_remain_available():
         assert f'id="{element_id}"' in HTML
     assert 'id="partCard"' in HTML
     assert 'id="catalog"' in HTML
+
+
+def test_phone_layout_uses_separate_header_toolbar_panel_and_catalog_bands():
+    assert "@media (max-width: 600px)" in CSS
+    assert "top: calc(42px + var(--holo-safe-top))" in CSS
+    assert "top: calc(94px + var(--holo-safe-top))" in CSS
+    assert ".panel .guide { display: none; }" in CSS
+    assert "max-height: min(17dvh, 132px)" in CSS
+    assert "min-height: 100svh" in CSS
+
+
+def test_phone_layout_keeps_primary_actions_and_touch_targets_visible():
+    assert "grid-template-columns: repeat(2, minmax(0, 1fr))" in CSS
+    assert "min-height: 44px" in CSS
+    assert "touch-action: pan-x" in CSS
+    assert 'id="bStartCam"' in HTML
+    assert 'id="bStartNoCam"' in HTML
