@@ -11,6 +11,8 @@ def test_holomotion_has_phone_tablet_and_desktop_breakpoints():
     assert "@media (max-width: 480px)" in CSS
     assert "@media (max-width: 820px)" in CSS
     assert "@media (min-width: 821px)" in CSS
+    assert "@media (max-width: 600px) and (orientation: portrait)" in CSS
+    assert "@media (max-width: 820px) and (orientation: landscape)" in CSS
 
 
 def test_mobile_controls_are_touch_friendly_and_safe_area_aware():
@@ -19,6 +21,16 @@ def test_mobile_controls_are_touch_friendly_and_safe_area_aware():
     assert "overflow-x: auto" in CSS
     assert ".catalog" in CSS
     assert ".icons" in CSS
+    assert "max-height: 104px" in CSS
+    assert "min-height: 44px" in CSS
+
+
+def test_mobile_layout_preserves_scene_space_and_reduces_hud_overlap():
+    assert ".panel .status," in CSS
+    assert ".panel .buttons { display: none !important; }" in CSS
+    assert "max-height: 94px" in CSS
+    assert "visualViewport" in HTML
+    assert "100dvh" in CSS
 
 
 def test_mobile_and_tablet_use_lower_default_particle_budgets():
