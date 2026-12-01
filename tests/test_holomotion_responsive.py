@@ -49,3 +49,38 @@ def test_phone_layout_keeps_primary_actions_and_touch_targets_visible():
     assert "touch-action: pan-x" in CSS
     assert 'id="bStartCam"' in HTML
     assert 'id="bStartNoCam"' in HTML
+
+
+def test_phone_review_fixes_are_active_in_the_final_phone_rules():
+    # Strip comments so declarations hidden in comments cannot satisfy regressions.
+    import re
+
+    active_css = re.sub(r"/\\*[\\s\\S]*?\\*/", "", CSS)
+    phone_rules = active_css.rsplit("@media (max-width: 600px)", 1)[1]
+    assert ".brand, .top-right { z-index: 8; padding: 0; }" in phone_rules
+    assert ".start { z-index: 20; }" in phone_rules
+    assert ".top-right .stats { display: none; }" in phone_rules
+    assert "overflow-y: auto;" in phone_rules
+    assert "top: calc(94px + min(27dvh, 210px) + 8px + var(--holo-safe-top)) !important;" in phone_rules
+    assert "left: auto !important;" in phone_rules
+    assert "z-index: 15 !important;" in phone_rules
+    assert "transform: none;" in phone_rules
+
+
+def test_phone_welcome_actions_are_visible_controls_not_hidden_placeholders():
+    import re
+
+    for element_id in ("bStartCam", "bStartNoCam"):
+        match = re.search(rf'<button\\b[^>]*id="{element_id}"[^>]*>', HTML)
+        assert match, f"Missing welcome action: {element_id}"
+        assert "hidden" not in match.group(0)
+        assert "disabled" not in match.group(0)
+
+
+def test_short_landscape_part_card_uses_lower_detail_band():
+    import re
+
+    active_css = re.sub(r"/\\*[\\s\\S]*?\\*/", "", CSS)
+    landscape_rules = active_css.rsplit("@media (max-height: 560px) and (orientation: landscape)", 1)[1]
+    assert ".part-card {" in landscape_rules
+    assert "top: calc(94px + var(--holo-safe-top));" in landscape_rules
