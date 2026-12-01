@@ -463,3 +463,155 @@ body:has(#start:not([hidden])) #bFull { display: none !important; }
   .start-card .logo.big span { inset: 10px; }
   .start-card h1 { font-size: 21px; }
 }
+
+
+/* Phone layout correction v2: reserve separate vertical bands for header, toolbar,
+   inspector and model tray so they cannot overlap on narrow screens. */
+@media (max-width: 600px) {
+  html, body { width: 100%; height: 100%; min-height: 100svh; overflow: hidden; }
+  .brand {
+    position: fixed; top: max(7px, var(--holo-safe-top));
+    left: max(10px, var(--holo-safe-left)); right: 10px; width: auto;
+    min-height: 34px; gap: 8px; align-items: center; z-index: 12;
+  }
+  .brand-name { font-size: 15px; line-height: 1.15; }
+  .top-right {
+    position: fixed; top: calc(42px + var(--holo-safe-top));
+    left: max(8px, var(--holo-safe-left)); right: max(8px, var(--holo-safe-right));
+    width: auto; max-width: none; align-items: stretch; z-index: 11;
+  }
+  .top-right .icons {
+    width: 100%; max-width: none; display: flex; flex-wrap: nowrap;
+    justify-content: flex-start; overflow-x: auto; overflow-y: hidden;
+    padding: 2px 2px 6px; gap: 7px; touch-action: pan-x;
+  }
+  .top-right .icon { flex: 0 0 44px; width: 44px; min-width: 44px; height: 44px; }
+  .panel {
+    position: fixed; top: calc(94px + var(--holo-safe-top));
+    left: max(8px, var(--holo-safe-left)); right: max(8px, var(--holo-safe-right));
+    bottom: auto; width: auto; max-width: none; max-height: min(27dvh, 210px);
+    padding: 9px 10px; overflow-x: hidden; overflow-y: auto; z-index: 9;
+  }
+  .panel .guide { display: none; }
+  .panel .now h1 { font-size: 18px; }
+  .panel .fact { font-size: 11px; line-height: 1.35; }
+  .panel .status { margin-top: 7px; }
+  .panel .buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .panel .buttons button {
+    min-width: 0; min-height: 44px; white-space: normal; overflow-wrap: anywhere;
+  }
+  .catalog {
+    position: fixed; left: max(8px, var(--holo-safe-left));
+    right: max(8px, var(--holo-safe-right)); bottom: max(8px, var(--holo-safe-bottom));
+    width: auto; max-width: none; max-height: min(17dvh, 132px);
+    padding: 6px 8px; overflow: hidden; z-index: 9;
+  }
+  .catalog .tabs, .catalog .chips {
+    display: flex; flex-wrap: nowrap; width: 100%; overflow-x: auto;
+    overflow-y: hidden; justify-content: flex-start; touch-action: pan-x;
+  }
+  #bFull {
+    right: max(10px, var(--holo-safe-right)) !important;
+    bottom: calc(150px + var(--holo-safe-bottom)) !important;
+    min-height: 44px !important; z-index: 13 !important;
+  }
+  .part-card, .help, .quiz {
+    left: max(8px, var(--holo-safe-left)); right: max(8px, var(--holo-safe-right));
+    width: auto; max-width: none; max-height: 34dvh; overflow-y: auto; z-index: 14;
+  }
+  .part-card { bottom: calc(150px + var(--holo-safe-bottom)); }
+  .help { top: calc(94px + var(--holo-safe-top)); bottom: calc(150px + var(--holo-safe-bottom)); }
+  .quiz { top: calc(94px + var(--holo-safe-top)); }
+  .start {
+    position: fixed; inset: 0; min-height: 100svh;
+    padding: max(8px, var(--holo-safe-top)) 10px max(8px, var(--holo-safe-bottom));
+    overflow-y: auto; place-items: start center;
+  }
+  .start-card {
+    width: 100%; max-width: 480px;
+    max-height: calc(100svh - 16px - var(--holo-safe-top) - var(--holo-safe-bottom));
+    margin: auto; padding: 16px 14px; overflow-y: auto;
+  }
+  .start-card .logo.big { width: 48px; height: 48px; }
+  .start-card .logo.big span { inset: 15px; }
+  .start-card h1 { font-size: 23px; }
+  .start-card > p { font-size: 12px; line-height: 1.4; }
+  .start-card .steps { font-size: 12px; line-height: 1.4; margin-bottom: 10px; }
+  .start-buttons { display: grid; grid-template-columns: 1fr; gap: 8px; }
+  .start-buttons button { width: 100%; min-height: 48px; }
+}
+@media (max-width: 380px) {
+  .brand-name { font-size: 14px; }
+  .panel { max-height: 25dvh; }
+  .panel .now h1 { font-size: 16px; }
+  .panel .buttons button { font-size: 11px; padding-inline: 5px; }
+  .catalog { max-height: 15dvh; }
+}
+
+
+/* Phone review fixes: overlay priority, safe-area, and reachable controls. */
+@media (max-width: 600px) {
+  /* The welcome overlay must be the only interactive layer until dismissed. */
+  .brand, .top-right { z-index: 8; padding: 0; }
+  .start { z-index: 20; }
+
+  /* The phone toolbar has one predictable row; stats are intentionally hidden. */
+  .top-right { top: max(7px, var(--holo-safe-top)); }
+  .top-right .stats { display: none; }
+
+  /* Keep both catalog rows reachable on short screens. */
+  .catalog {
+    max-height: min(24dvh, 180px);
+    overflow-x: hidden;
+    overflow-y: auto;
+    align-items: stretch;
+    touch-action: pan-y;
+  }
+  .catalog .tabs, .catalog .chips {
+    flex: 0 0 auto;
+    min-height: 38px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    touch-action: pan-x;
+  }
+
+  /* Place fullscreen below the inspector rather than over its controls. */
+  #bFull {
+    left: auto !important;
+    right: max(10px, var(--holo-safe-right)) !important;
+    top: calc(94px + min(27dvh, 210px) + 8px + var(--holo-safe-top)) !important;
+    bottom: auto !important;
+    width: auto !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+    z-index: 15 !important;
+  }
+
+  .part-card {
+    top: calc(94px + min(27dvh, 210px) + 8px + var(--holo-safe-top));
+    bottom: calc(24dvh + 18px + var(--holo-safe-bottom));
+  }
+  .help {
+    top: calc(94px + var(--holo-safe-top));
+    bottom: calc(24dvh + 18px + var(--holo-safe-bottom));
+  }
+  .quiz {
+    left: max(8px, var(--holo-safe-left));
+    right: max(8px, var(--holo-safe-right));
+    width: auto;
+    transform: none;
+  }
+}
+@media (max-height: 560px) and (orientation: landscape) and (max-width: 820px) {
+  .part-card {
+    top: calc(94px + var(--holo-safe-top));
+    bottom: calc(92px + var(--holo-safe-bottom));
+    left: auto;
+    right: max(10px, var(--holo-safe-right));
+    width: min(270px, 36vw);
+  }
+  .help {
+    top: calc(94px + var(--holo-safe-top));
+    bottom: calc(92px + var(--holo-safe-bottom));
+  }
+}
