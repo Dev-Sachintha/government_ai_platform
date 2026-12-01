@@ -22,12 +22,20 @@ const HAND_PITCH_GAIN = 2.5;   // raising / lowering the hand by 10 % of the fra
 const DWELL_S = 0.45;          // point at a part this long to select it
 const QUIZ_LEN = 5;
 
+// Use a lighter default particle budget on touch-first/smaller devices. An explicit ?n= override
+// remains available for testing and capable hardware; this only changes the automatic default.
+const DEVICE_PROFILE = window.matchMedia('(max-width: 600px)').matches || window.matchMedia('(pointer: coarse) and (max-width: 820px)').matches
+  ? 'phone'
+  : window.matchMedia('(max-width: 1100px)').matches ? 'tablet' : 'desktop';
+const DEFAULT_PARTICLES = DEVICE_PROFILE === 'phone' ? 65000 : DEVICE_PROFILE === 'tablet' ? 115000 : 200000;
+const DEFAULT_DPR = DEVICE_PROFILE === 'phone' ? 1.25 : DEVICE_PROFILE === 'tablet' ? 1.5 : 2;
+
 const CFG = {
-  n: clamp(parseInt(qs.get('n'), 10) || 200000, 5000, 1000000),
+  n: clamp(parseInt(qs.get('n'), 10) || DEFAULT_PARTICLES, 5000, 1000000),
   manual: qs.get('manual') === '1',             // tests: deterministic clock, frames only via wonderSnap.advance()
   autostart: qs.get('autostart'),                // 'camera' | 'nocamera'
   start: clamp(parseInt(qs.get('model'), 10) || 0, 0, CATALOG.length - 1),
-  dpr: qs.get('dpr') ? parseFloat(qs.get('dpr')) : Math.min(window.devicePixelRatio || 1, 2),
+  dpr: qs.get('dpr') ? clamp(parseFloat(qs.get('dpr')) || 1, 1, 2) : Math.min(window.devicePixelRatio || 1, DEFAULT_DPR),
   trails: qs.get('trails') !== '0',
 };
 
