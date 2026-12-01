@@ -144,7 +144,14 @@
     (function () {
       function send(type, data) { try { window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, data), "*"); } catch (e) {} }
       send("streamlit:componentReady", { apiVersion: 1 });
-      send("streamlit:setFrameHeight", { height: 780 });
+      function setResponsiveFrameHeight() {
+        var viewportHeight = (window.visualViewport && window.visualViewport.height) || window.innerHeight || 780;
+        var height = Math.max(480, Math.min(Math.ceil(viewportHeight), 1200));
+        send("streamlit:setFrameHeight", { height: height });
+      }
+      setResponsiveFrameHeight();
+      window.addEventListener("resize", setResponsiveFrameHeight, { passive: true });
+      if (window.visualViewport) window.visualViewport.addEventListener("resize", setResponsiveFrameHeight, { passive: true });
       document.getElementById("bFull").addEventListener("click", function () {
         var el = document.documentElement;
         if (document.fullscreenElement) document.exitFullscreen();
