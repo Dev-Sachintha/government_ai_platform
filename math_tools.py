@@ -211,7 +211,6 @@ def render_math_tools():
         result = st.session_state.get("math_tool_result_algebra")
         if result:
             st.markdown(f"**Last result — {result['operation']}**")
-            st.latex(sp.latex(parse_expression(result["result"])) if not result["result"].startswith("ConditionSet") else r"\text{See textual result below}")
             st.code(result["result"], language="text")
             if st.button("Send to Message", key="math_alg_send"):
                 st.session_state["pending_prompt"] = (
