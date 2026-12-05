@@ -569,10 +569,41 @@ def _live_web_search(query: str, max_results: int = 4) -> list[dict]:
         return []
 
 
+def _describe_attachment_image(data: bytes, prompt: str, llm_cfg: dict, vision_model: str, timeout: int = 180) -> str:
+    """Read an uploaded image using a working vision model, retrying compatible alternatives."""
+    selected_model = llm.resolve_vision_model(llm_cfg, vision_model)
+    ready, reason = llm.vision_ready(llm_cfg, selected_model)
+    if not ready:
+        raise llm.LLMError(reason + " (Image attachments require an image-capable model.)")
+
+    try:
+        result = llm.describe_image(llm_cfg, data, prompt, selected_model, timeout=timeout)
+    except llm.LLMError as first_error:
+        if first_error.kind not in ("no_model", "no_vision"):
+            raise
+        result, last_error = None, first_error
+        for alternate in llm.vision_candidates(llm_cfg, exclude=(selected_model,))[:3]:
+            try:
+                result = llm.describe_image(llm_cfg, data, prompt, alternate, timeout=timeout)
+                selected_model = alternate
+                break
+            except llm.LLMError as alternate_error:
+                last_error = alternate_error
+                if alternate_error.kind not in ("no_model", "no_vision"):
+                    raise
+        if result is None:
+            raise last_error
+    if not str(result or "").strip():
+        raise llm.LLMError("The vision model returned no readable text for this image.")
+    llm.remember_vision_model(llm_cfg, selected_model)
+    return result
+
+
 def _parse_uploaded_attachments(files, llm_cfg: dict, vision_model: str) -> str:
     """Extract text and OCR scanned PDF pages, preserving mathematical notation where possible."""
     if not files:
         return ""
+    vision_model = llm.resolve_vision_model(llm_cfg, vision_model)
     blocks = []
     for f in files:
         name = f.name
@@ -602,17 +633,15 @@ def _parse_uploaded_attachments(files, llm_cfg: dict, vision_model: str) -> str:
                     try:
                         import pypdfium2 as pdfium
 
-                        ready, reason = llm.vision_ready(llm_cfg, vision_model)
-                        if ready:
-                            pdf = pdfium.PdfDocument(data)
+                        pdf = pdfium.PdfDocument(data)
+                        try:
                             for page_no in ocr_page_indexes:
                                 page = pdf[page_no]
                                 try:
                                     pil_image = page.render(scale=2.5).to_pil().convert("RGB")
                                     image_buffer = io.BytesIO()
                                     pil_image.save(image_buffer, format="JPEG", quality=92)
-                                    page_text = llm.describe_image(
-                                        llm_cfg,
+                                    page_text = _describe_attachment_image(
                                         image_buffer.getvalue(),
                                         "Carefully read this complete scanned mathematics examination page. "
                                         "Transcribe every visible question, Sinhala text, mathematical "
@@ -620,20 +649,17 @@ def _parse_uploaded_attachments(files, llm_cfg: dict, vision_model: str) -> str:
                                         "Preserve the original question numbering and notation. Do not "
                                         "solve the questions. If any part is unreadable, mark that part "
                                         "as [unreadable] rather than guessing.",
+                                        llm_cfg,
                                         vision_model,
                                         timeout=240,
                                     )
-                                    if page_text.strip():
-                                        page_results[page_no] = page_text.strip()
-                                    else:
-                                        ocr_errors.append(f"page {page_no + 1}: vision model returned no text")
+                                    page_results[page_no] = page_text.strip()
                                 except Exception as page_error:
                                     ocr_errors.append(f"page {page_no + 1}: {page_error}")
                                 finally:
                                     page.close()
+                        finally:
                             pdf.close()
-                        else:
-                            ocr_errors.append(f"Vision OCR unavailable: {reason}")
                     except Exception as ocr_error:
                         ocr_errors.append(f"PDF OCR setup failed: {ocr_error}")
 
@@ -659,18 +685,24 @@ def _parse_uploaded_attachments(files, llm_cfg: dict, vision_model: str) -> str:
                     f"[Attached CSV: {name} | Shape: {df.shape}]\nColumns: {list(df.columns)}\nSample:\n{df.head(15).to_markdown(index=False)}"
                 )
             elif lower.endswith((".png", ".jpg", ".jpeg", ".webp")):
-                ok, reason = llm.vision_ready(llm_cfg, vision_model)
-                if ok:
-                    desc = llm.describe_image(
-                        llm_cfg,
+                try:
+                    desc = _describe_attachment_image(
                         data,
-                        "Transcribe all visible text, mathematical expressions, diagrams, "
-                        "tables, and labels accurately. Preserve the original notation.",
+                        "Carefully inspect this complete uploaded image. Transcribe all visible text, "
+                        "mathematical expressions, Sinhala or Tamil writing, diagrams, tables, labels, "
+                        "question numbers, and answer choices accurately. Preserve mathematical "
+                        "notation and line breaks. Do not solve the problem; transcribe it faithfully. "
+                        "If a small part is unreadable, mark only that part as [unreadable].",
+                        llm_cfg,
                         vision_model,
-                        timeout=180,
+                        timeout=240,
                     )
                     blocks.append(f"[Attached Image Analysis: {name}]\n{desc}")
-                else:
+                except llm.LLMError as image_error:
+                    blocks.append(
+                        f"[Attached Image: {name} | Vision processing failed: {image_error}]"
+                    )
+            else:
                     blocks.append(f"[Attached Image: {name} (Vision unavailable: {reason})]")
             else:
                 blocks.append(

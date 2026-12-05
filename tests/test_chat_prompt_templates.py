@@ -55,3 +55,15 @@ def test_scanned_pdf_uses_vision_ocr_for_later_and_mixed_pages():
     assert "later pages such as page 20" in source
     assert "OCR diagnostics" in source
     assert "min(len(pdf), 8)" not in source
+
+
+
+def test_image_attachments_are_normalized_before_vision_api_calls():
+    source = (ROOT / "llm.py").read_text(encoding="utf-8")
+    chat_source = CHAT_APP.read_text(encoding="utf-8")
+    assert "def _normalize_image_for_vision" in source
+    assert "ImageOps.exif_transpose(source)" in source
+    assert 'image.save(output, format="JPEG"' in source
+    assert "vision_candidates(llm_cfg, exclude=(selected_model,))" in chat_source
+    assert "_describe_attachment_image(" in chat_source
+    assert "data:image/jpeg;base64," in source
