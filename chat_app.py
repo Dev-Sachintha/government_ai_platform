@@ -570,7 +570,7 @@ def _live_web_search(query: str, max_results: int = 4) -> list[dict]:
 
 
 def _parse_uploaded_attachments(files, llm_cfg: dict, vision_model: str) -> str:
-    """Extract text from PDFs, CSVs, TXT/MD, or describe images dropped into the chat bar."""
+    """Extract text and OCR scanned PDF pages, preserving mathematical notation where possible."""
     if not files:
         return ""
     blocks = []
@@ -581,32 +581,77 @@ def _parse_uploaded_attachments(files, llm_cfg: dict, vision_model: str) -> str:
         try:
             if lower.endswith(".pdf"):
                 reader = pypdf.PdfReader(io.BytesIO(data))
-                pages_txt = [p.extract_text() or "" for p in reader.pages[:15]]
-                blocks.append(f"[Attached PDF: {name}]\n" + "\n".join(pages_txt)[:6000])
+                pages = list(reader.pages[:20])
+                pages_txt = [p.extract_text() or "" for p in pages]
+                extracted = "\n".join(
+                    f"[Page {i + 1}]\n{text}" for i, text in enumerate(pages_txt) if text.strip()
+                )
+                # Scanned papers often have no embedded text. Render pages and OCR them.
+                if len(extracted.strip()) < 250:
+                    try:
+                        import pypdfium2 as pdfium
+
+                        ready, reason = llm.vision_ready(llm_cfg, vision_model)
+                        if ready:
+                            pdf = pdfium.PdfDocument(data)
+                            ocr_pages = []
+                            for page_no in range(min(len(pdf), 8)):
+                                page = pdf[page_no]
+                                pil_image = page.render(scale=2.0).to_pil().convert("RGB")
+                                image_buffer = io.BytesIO()
+                                pil_image.save(image_buffer, format="JPEG", quality=88)
+                                page_text = llm.describe_image(
+                                    llm_cfg,
+                                    image_buffer.getvalue(),
+                                    "Read this scanned mathematics examination page carefully. "
+                                    "Transcribe every visible question, Sinhala text, mathematical "
+                                    "symbol, diagram label, equation, and answer choice. Preserve "
+                                    "the original numbering and mathematical notation. Do not solve "
+                                    "the questions; only transcribe them accurately.",
+                                    vision_model,
+                                    timeout=180,
+                                )
+                                if page_text.strip():
+                                    ocr_pages.append(f"[OCR Page {page_no + 1}]\n{page_text}")
+                                page.close()
+                            pdf.close()
+                            if ocr_pages:
+                                extracted = "\n\n".join(ocr_pages)
+                        else:
+                            extracted += (
+                                "\n[OCR unavailable: configure a working image-capable "
+                                f"vision model. {reason}]"
+                            )
+                    except Exception as ocr_error:
+                        extracted += f"\n[Scanned PDF OCR failed: {ocr_error}]"
+                blocks.append(
+                    f"[Attached PDF: {name} | Pages: {len(reader.pages)}]\n"
+                    + (extracted[:18000] if extracted.strip() else
+                       "[No readable text was extracted from this PDF. It may be scanned; OCR was unavailable or returned no text.]")
+                )
             elif lower.endswith(".csv"):
                 df = pd.read_csv(io.BytesIO(data))
                 blocks.append(
                     f"[Attached CSV: {name} | Shape: {df.shape}]\nColumns: {list(df.columns)}\nSample:\n{df.head(15).to_markdown(index=False)}"
                 )
             elif lower.endswith((".png", ".jpg", ".jpeg", ".webp")):
-                ok, _ = llm.vision_ready(llm_cfg, vision_model)
+                ok, reason = llm.vision_ready(llm_cfg, vision_model)
                 if ok:
                     desc = llm.describe_image(
                         llm_cfg,
                         data,
-                        "Transcribe all visible text, tables, and key visual details in this image.",
+                        "Transcribe all visible text, mathematical expressions, diagrams, "
+                        "tables, and labels accurately. Preserve the original notation.",
                         vision_model,
-                        timeout=120,
+                        timeout=180,
                     )
                     blocks.append(f"[Attached Image Analysis: {name}]\n{desc}")
                 else:
-                    blocks.append(
-                        f"[Attached Image: {name} (Configure a vision model in Library tab to inspect image pixels)]"
-                    )
+                    blocks.append(f"[Attached Image: {name} (Vision unavailable: {reason})]")
             else:
                 blocks.append(
                     f"[Attached Document: {name}]\n"
-                    + data.decode("utf-8", errors="replace")[:6000]
+                    + data.decode("utf-8", errors="replace")[:12000]
                 )
         except Exception as e:
             blocks.append(f"[Attached File: {name} - Error reading: {e}]")
@@ -1195,10 +1240,57 @@ def render_ai_chat_interface(
                 f"- [{c['title']}]({c['url']}): {c['snippet']}" for c in citations
             )
 
+            math_template_prompt = PROMPT_TEMPLATES["🧮 Advanced Mathematics & Calculations"]
+            is_math_template = (
+                user_prompt.strip() == math_template_prompt.strip()
+                or bool(re.search(
+                    r"advanced mathematics tutor|problem-solving assistant|solve.{0,40}mathematics problem",
+                    user_prompt, re.IGNORECASE,
+                ))
+            )
+            math_attachment_present = bool(attachment_context.strip())
+            math_language_hint = (
+                "The attached problem text contains Sinhala characters. Answer entirely in Sinhala, "
+                "retaining standard mathematical notation and English technical terms only where useful."
+                if any("\\u0d80" <= ch <= "\\u0dff" for ch in attachment_context + user_prompt)
+                else "Answer in the language used by the actual mathematics question. Never switch to Spanish "
+                     "or another language unless the question itself is written in that language."
+            )
+            math_system_rules = ""
+            effective_user_prompt = user_prompt
+            if is_math_template:
+                math_system_rules = (
+                    "\n\nADVANCED MATHEMATICS MODE (highest priority): Act as a rigorous mathematics tutor. "
+                    "Identify the topic and all given values, state the applicable definitions and formulas, "
+                    "then show every meaningful algebraic/numerical step. Preserve exact forms and fractions; "
+                    "check the result by substitution or an independent method when practical. Never invent "
+                    "missing values, diagrams, or assumptions. " + math_language_hint
+                )
+                if math_attachment_present:
+                    math_system_rules += (
+                        " The attached document is the mathematics question source. Read its extracted/OCR "
+                        "content and solve the question(s) visible in it; do not ask the user to retype a question "
+                        "that is already readable in the attachment. If it contains many questions, first list "
+                        "the question numbers you can read and solve them in order where practical. If only a "
+                        "specific question can reasonably be answered at once, ask which question number."
+                    )
+                    effective_user_prompt = (
+                        "Please read the attached mathematics paper and solve the readable question(s) from it. "
+                        "Show complete step-by-step working, final answers, and checks where practical. "
+                        "If the attachment contains no readable question text, explain that clearly and request "
+                        "a clearer PDF or page image."
+                    )
+                else:
+                    effective_user_prompt = (
+                        "The user selected Advanced Mathematics mode but has not provided a readable question "
+                        "or attachment. Ask them to type the problem or attach the relevant page. Do not give "
+                        "a generic welcome or ask for details already present in the conversation."
+                    )
+
             system_prompt = (
-                f"{base_persona}\n\n"
+                f"{base_persona}{math_system_rules}\n\n"
                 "Support rich Markdown, formatted tables, syntax-highlighted code blocks, and LaTeX math ($...$ / $$...$$). "
-                "Reply in the exact same language as the user's message.\n"
+                "Reply in the language of the actual question or readable attachment, not the language of an old assistant message.\n"
                 f"Local Government & Library Excerpts:\n{local_context or 'None'}\n\n"
                 f"Attached File Contents:\n{attachment_context or 'None'}\n\n"
                 f"Live Web Search Results:\n{web_context or 'None'}\n\n"
@@ -1208,10 +1300,13 @@ def render_ai_chat_interface(
             )
 
             llm_messages = [{"role": "system", "content": system_prompt}]
-            for m in messages[-8:]:
+            # A fresh template run must not inherit stale assistant language/style from an older thread.
+            history = [] if is_math_template else messages[-8:]
+            for m in history:
                 llm_messages.append({"role": m["role"], "content": m["content"]})
             if not already_saved_user:
-                llm_messages.append({"role": "user", "content": user_prompt})
+                llm_messages.append({"role": "user", "content": effective_user_prompt})
+
 
             # --- REAL-TIME STREAMING RESPONSE WITH STOP CONTROL ---
             st.session_state["is_streaming"] = True
