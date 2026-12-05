@@ -4,6 +4,10 @@ import pytest
 from advanced_calculator import matrix_from_text, matrix_operation, scientific_value, calculus_with_steps
 
 
+def x_symbol():
+    return sp.Symbol("x", real=True)
+
+
 def test_scientific_calculator_exact_numeric_evaluation():
     assert scientific_value("sin(pi/6) + sqrt(25)") == sp.Float("5.5")
 
@@ -31,6 +35,9 @@ def test_calculus_steps_return_exact_derivative_and_integration_working():
     derivative, dsteps = calculus_with_steps("Differentiate", "x^3 + 2*x")
     assert derivative == 3 * sp.Symbol("x", real=True)**2 + 2
     assert len(dsteps) >= 3
+    product_derivative, product_steps = calculus_with_steps("Differentiate", "x^2*sin(x)")
+    assert sp.simplify(product_derivative - (2*x_symbol()*sp.sin(x_symbol()) + x_symbol()**2*sp.cos(x_symbol()))) == 0
+    assert any("Product rule" in step for step in product_steps)
     integral, isteps = calculus_with_steps("Integrate", "2*x")
     assert integral == sp.Symbol("x", real=True)**2
     assert " + C" in isteps[-1]
