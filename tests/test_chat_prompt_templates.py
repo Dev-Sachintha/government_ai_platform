@@ -47,7 +47,7 @@ def test_math_mode_solves_attached_paper_and_uses_question_language():
 def test_scanned_pdf_uses_vision_ocr_fallback():
     source = CHAT_APP.read_text(encoding="utf-8")
     assert "import pypdfium2 as pdfium" in source
-    assert "pdf.render(scale=2.0)" in source
+    assert "page.render(scale=2.0)" in source
     assert "llm.describe_image(" in source
     assert "Transcribe every visible question" in source
     assert "No readable text was extracted from this PDF" in source
