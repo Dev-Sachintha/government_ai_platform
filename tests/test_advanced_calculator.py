@@ -11,7 +11,7 @@ def test_scientific_calculator_exact_numeric_evaluation():
 def test_matrix_operations_cover_determinant_inverse_and_rref():
     assert matrix_operation("Determinant", "1,2;3,4") == -2
     assert matrix_operation("Inverse", "1,2;3,4") == sp.Matrix([[-2, 1], [sp.Rational(3, 2), sp.Rational(-1, 2)]])
-    assert matrix_operation("Row-reduced echelon form", "1,2;2,4") == sp.eye(2).row_join(sp.zeros(2, 0))[:1, :]
+    assert matrix_operation("Row-reduced echelon form", "1,2;2,4") == sp.Matrix([[1, 2], [0, 0]])
 
 
 def test_matrix_dimensions_are_validated():
