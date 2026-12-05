@@ -637,19 +637,19 @@ def _parse_uploaded_attachments(files, llm_cfg: dict, vision_model: str) -> str:
                     except Exception as ocr_error:
                         ocr_errors.append(f"PDF OCR setup failed: {ocr_error}")
 
-                extracted = "\\n\\n".join(
-                    f"[Page {page_no + 1}]\\n{page_results[page_no]}"
+                extracted = "\n\n".join(
+                    f"[Page {page_no + 1}]\n{page_results[page_no]}"
                     for page_no in sorted(page_results)
                 )
                 if len(reader.pages) > page_limit:
                     extracted += (
-                        f"\\n\\n[Notice: only the first {page_limit} pages were processed; "
+                        f"\n\n[Notice: only the first {page_limit} pages were processed; "
                         f"the PDF contains {len(reader.pages)} pages.]"
                     )
                 if ocr_errors:
-                    extracted += "\\n\\n[OCR diagnostics]\\n" + "\\n".join(ocr_errors)
+                    extracted += "\n\n[OCR diagnostics]\n" + "\n".join(ocr_errors)
                 blocks.append(
-                    f"[Attached PDF: {name} | Pages: {len(reader.pages)}]\\n"
+                    f"[Attached PDF: {name} | Pages: {len(reader.pages)}]\n"
                     + (extracted[:24000] if extracted.strip() else
                        "[No readable text was extracted. Check that a working image-capable LLM_VISION_MODEL is configured in Streamlit Secrets.]")
                 )
