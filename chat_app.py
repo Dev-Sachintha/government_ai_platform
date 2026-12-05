@@ -703,8 +703,6 @@ def _parse_uploaded_attachments(files, llm_cfg: dict, vision_model: str) -> str:
                         f"[Attached Image: {name} | Vision processing failed: {image_error}]"
                     )
             else:
-                    blocks.append(f"[Attached Image: {name} (Vision unavailable: {reason})]")
-            else:
                 blocks.append(
                     f"[Attached Document: {name}]\n"
                     + data.decode("utf-8", errors="replace")[:12000]
