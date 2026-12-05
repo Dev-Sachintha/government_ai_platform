@@ -45,13 +45,13 @@ def test_png_upload_is_encoded_as_real_jpeg_for_openai_compatible_vision(monkeyp
     encoded = image_url.split(",", 1)[1]
     decoded = base64.b64decode(encoded)
     assert image_url.startswith("data:image/jpeg;base64,")
-    assert decoded[:2] == b"\\xff\\xd8"
+    assert decoded[:2] == b"\xff\xd8"
     assert result == "Readable image text"
 
 
 def test_transparent_png_is_normalized_and_invalid_image_is_reported():
     normalized = llm._normalize_image_for_vision(_png_bytes("RGBA"))
-    assert normalized[:2] == b"\\xff\\xd8"
+    assert normalized[:2] == b"\xff\xd8"
 
     try:
         llm._normalize_image_for_vision(b"not an image")
