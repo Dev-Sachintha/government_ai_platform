@@ -70,35 +70,73 @@ def calculus_with_steps(operation: str, expression: str, variable: str = "x",
     x = _symbol(variable)
     expr = parse_expression(expression)
     steps = [f"Given: f({variable}) = {sp.sstr(expr)}"]
+
+    def explain_derivative(item):
+        if isinstance(item, sp.Add):
+            parts = []
+            steps.append("Sum rule: differentiate each term separately.")
+            for term in item.args:
+                derivative = explain_derivative(term)
+                parts.append(derivative)
+                steps.append(f"d/d{variable} [{sp.sstr(term)}] = {sp.sstr(derivative)}")
+            return sp.Add(*parts)
+        if isinstance(item, sp.Mul) and len(item.args) > 1:
+            steps.append("Product rule: (u·v)' = u'·v + u·v' (extended to all factors).")
+            terms = []
+            factors = list(item.args)
+            for index, factor in enumerate(factors):
+                differentiated = [sp.diff(value, x) if i == index else value
+                                  for i, value in enumerate(factors)]
+                terms.append(sp.Mul(*differentiated))
+            result = sp.Add(*terms)
+            steps.append(f"Product-rule expansion = {sp.sstr(result)}")
+            return result
+        if isinstance(item, sp.Pow) and item.exp.is_number:
+            if item.base == x:
+                result = item.exp * x ** (item.exp - 1)
+                steps.append(f"Power rule: d/d{variable} [{sp.sstr(item)}] = {sp.sstr(result)}")
+                return result
+            inner_derivative = sp.diff(item.base, x)
+            result = item.exp * item.base ** (item.exp - 1) * inner_derivative
+            steps.append("Chain rule: differentiate the outer power, then multiply by the inner derivative.")
+            steps.append(f"= {sp.sstr(result)}")
+            return result
+        if isinstance(item, sp.Function):
+            result = sp.diff(item, x)
+            steps.append(f"Apply the chain rule / standard function derivative: {sp.sstr(item)} → {sp.sstr(result)}")
+            return result
+        result = sp.diff(item, x)
+        steps.append(f"d/d{variable} [{sp.sstr(item)}] = {sp.sstr(result)}")
+        return result
+
     if operation == "Differentiate":
-        steps.append("Apply linearity: differentiate each term separately.")
-        if isinstance(expr, sp.Add):
-            for term in expr.args:
-                steps.append(f"d/d{variable} [{sp.sstr(term)}] = {sp.sstr(sp.diff(term, x))}")
-        elif isinstance(expr, sp.Pow) and expr.base == x:
-            steps.append(f"Power rule: d/d{variable} [{sp.sstr(expr)}] = {sp.sstr(sp.diff(expr, x))}")
-        elif isinstance(expr, sp.Function):
-            steps.append("Apply the appropriate chain rule for the outer and inner functions.")
-        result = sp.diff(expr, x)
-        steps.append(f"Therefore f'({variable}) = {sp.sstr(result)}")
-        return result, steps
-    if operation == "Integrate":
-        steps.append("Use linearity and the relevant antiderivative rule for each term.")
-        if isinstance(expr, sp.Add):
-            for term in expr.args:
-                steps.append(f"∫ {sp.sstr(term)} d{variable} = {sp.sstr(sp.integrate(term, x))}")
-        result = sp.integrate(expr, x)
-        steps.append(f"Therefore ∫ f({variable}) d{variable} = {sp.sstr(result)} + C")
-        return result, steps
-    if operation == "Definite integral":
-        if not lower.strip() or not upper.strip():
-            raise ValueError("Enter both integration bounds.")
-        lo, hi = parse_expression(lower), parse_expression(upper)
+        result = explain_derivative(expr)
+        steps.append(f"Therefore f'({variable}) = {sp.sstr(sp.simplify(result))}")
+        return sp.simplify(result), steps
+
+    if operation in ("Integrate", "Definite integral"):
+        if operation == "Definite integral":
+            if not lower.strip() or not upper.strip():
+                raise ValueError("Enter both integration bounds.")
+            lo, hi = parse_expression(lower), parse_expression(upper)
+        steps.append("Use linearity: integrate each additive term separately.")
+        terms = expr.args if isinstance(expr, sp.Add) else (expr,)
+        for term in terms:
+            anti_term = sp.integrate(term, x)
+            if isinstance(term, sp.Pow) and term.base == x and term.exp != -1:
+                steps.append(f"Power rule: ∫ {sp.sstr(term)} d{variable} = {sp.sstr(anti_term)}")
+            elif term == x ** -1:
+                steps.append(f"Log rule: ∫ 1/{variable} d{variable} = log|{variable}|")
+            else:
+                steps.append(f"Antiderivative of {sp.sstr(term)} = {sp.sstr(anti_term)}")
         anti = sp.integrate(expr, x)
+        if operation == "Integrate":
+            steps.append(f"Combine terms: F({variable}) = {sp.sstr(anti)} + C")
+            return anti, steps
         result = sp.integrate(expr, (x, lo, hi))
-        steps.extend([f"Find an antiderivative F({variable}) = {sp.sstr(anti)}",
-                      f"Apply the Fundamental Theorem: F({sp.sstr(hi)}) − F({sp.sstr(lo)})",
-                      f"Result = {sp.sstr(result)}"])
+        steps.extend([f"Antiderivative: F({variable}) = {sp.sstr(anti)}",
+                      f"Fundamental Theorem of Calculus: F({sp.sstr(hi)}) − F({sp.sstr(lo)})",
+                      f"Substitute the bounds: {sp.sstr(result)}"])
         return result, steps
     raise ValueError("Choose Differentiate, Integrate, or Definite integral.")
 
