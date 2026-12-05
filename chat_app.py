@@ -111,6 +111,16 @@ PROMPT_TEMPLATES = {
     "📊 Query Database Records": "Show me a summary table of records from the available database tables.",
     "🌐 Draft Official Notice (HTML)": "Draft a clean, responsive HTML official public notice with a header, summary table, and contact footer.",
     "🔍 Latest Policy / News Check": "Search the web for the latest updates on this topic and provide cited source links.",
+    "🧮 Math Operations & Calculator": (
+        "Act as a careful mathematics tutor and calculator. Solve the user's arithmetic or "
+        "basic algebra problem accurately. Support addition (+), subtraction (−), multiplication (×), "
+        "division (÷), percentages, fractions, decimals, ratios, powers, roots, and order of operations "
+        "(BODMAS/PEMDAS). Show the formula and clear step-by-step working, then state the final answer "
+        "with appropriate units. For multiple calculations, organize results in a table. Check the "
+        "result independently where practical. Never guess missing numbers or units; ask a concise "
+        "clarifying question when the problem is incomplete. Explain division by zero and other invalid "
+        "operations clearly. Reply in the same language as the user and use readable mathematical notation."
+    ),
 }
 
 TONE_TEMPS = {
