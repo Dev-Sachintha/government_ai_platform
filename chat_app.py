@@ -588,7 +588,7 @@ def _parse_uploaded_attachments(files, llm_cfg: dict, vision_model: str) -> str:
                 extracted = "\n".join(pages_txt).strip()
 
                 # Scanned Sinhala past papers may contain no selectable PDF text.
-                if len(re.sub(r"\\s+", "", extracted)) < 80:
+                if len(re.sub(r"\s+", "", extracted)) < 80:
                     try:
                         import pypdfium2 as pdfium
 
@@ -607,15 +607,15 @@ def _parse_uploaded_attachments(files, llm_cfg: dict, vision_model: str) -> str:
                                     vision_model, timeout=120,
                                 )
                                 if transcription.strip():
-                                    ocr_pages.append(f"[OCR Page {page_index + 1}]\\n{transcription.strip()}")
+                                    ocr_pages.append(f"[OCR Page {page_index + 1}]\n{transcription.strip()}")
                             if ocr_pages:
-                                extracted = "\\n\\n".join(ocr_pages)
+                                extracted = "\n\n".join(ocr_pages)
                     except Exception as ocr_error:
-                        extracted += f"\\n[PDF OCR unavailable: {ocr_error}]"
+                        extracted += f"\n[PDF OCR unavailable: {ocr_error}]"
 
                 if not extracted:
                     extracted = "No selectable text was found. This scanned PDF needs a configured vision model for OCR."
-                blocks.append(f"[Attached PDF: {name}]\\n" + extracted[:10000])
+                blocks.append(f"[Attached PDF: {name}]\n" + extracted[:10000])
             elif lower.endswith(".csv"):
                 df = pd.read_csv(io.BytesIO(data))
                 blocks.append(
@@ -648,14 +648,14 @@ def _parse_uploaded_attachments(files, llm_cfg: dict, vision_model: str) -> str:
 
 def _response_language_instruction(user_prompt: str, attachment_context: str) -> str:
     """Select the response language from the actual request and source document."""
-    combined = f"{user_prompt}\\n{attachment_context}"
+    combined = f"{user_prompt}\n{attachment_context}"
     explicitly_english = re.search(
-        r"\\b(reply|answer|respond)\\s+in\\s+english\\b|ඉංග්‍රීසියෙන්\\s*(පිළිතුරු|ලියන්න)",
+        r"\b(reply|answer|respond)\s+in\s+english\b|ඉංග්‍රීසියෙන්\\s*(පිළිතුරු|ලියන්න)",
         user_prompt, re.IGNORECASE,
     )
     if explicitly_english:
         return "The user explicitly requested English. Reply entirely in English."
-    if re.search(r"[\\u0D80-\\u0DFF]", combined):
+    if re.search(r"[\u0D80-\u0DFF]", combined):
         return ("The source contains Sinhala. Reply entirely in Sinhala (සිංහලෙන්), unless the user explicitly requests another language. Do not switch to Spanish or another language. Keep standard mathematical notation.")
     return ("Reply in the language of the actual user question, not the selected template or system instructions. Do not infer Spanish without clear evidence.")
 
@@ -1245,19 +1245,19 @@ def render_ai_chat_interface(
                 user_prompt, attachment_context
             )
             system_prompt = (
-                f"{base_persona}\\n\\n"
+                f"{base_persona}\n\n"
                 "You are solving the actual task, not merely restating the selected template. "
                 "When an exam paper or worksheet is attached, inspect its extracted/OCR content first. "
                 "If a specific question is provided, solve it fully. If no question number or target is specified, "
                 "briefly identify the readable document and ask which question(s) to solve; do not ask the user to retype readable content. "
                 "For mathematics, show accurate step-by-step working, preserve exact forms, explain formulas, "
-                "and never invent unreadable values.\\n"
-                f"{language_instruction}\\n"
-                "Support rich Markdown, formatted tables, syntax-highlighted code blocks, and LaTeX math ($...$ / $$...$$).\\n"
-                f"Local Government & Library Excerpts:\\n{local_context or 'None'}\\n\\n"
-                f"Attached File Contents:\\n{attachment_context or 'None'}\\n\\n"
-                f"Live Web Search Results:\\n{web_context or 'None'}\\n\\n"
-                f"SQLite Database Schema:\\n{db_schema or 'None'}\\n"
+                "and never invent unreadable values.\n"
+                f"{language_instruction}\n"
+                "Support rich Markdown, formatted tables, syntax-highlighted code blocks, and LaTeX math ($...$ / $$...$$).\n"
+                f"Local Government & Library Excerpts:\n{local_context or 'None'}\n\n"
+                f"Attached File Contents:\n{attachment_context or 'None'}\n\n"
+                f"Live Web Search Results:\n{web_context or 'None'}\n\n"
+                f"SQLite Database Schema:\n{db_schema or 'None'}\n"
                 "If the user asks for database records/counts from the SQLite schema, include a valid read-only "
                 "SELECT query inside a ```sql code block."
             )
