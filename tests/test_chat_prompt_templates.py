@@ -44,10 +44,15 @@ def test_math_mode_solves_attached_paper_and_uses_question_language():
     assert "Please read the attached mathematics paper" in source
 
 
-def test_scanned_pdf_uses_vision_ocr_fallback():
+def test_scanned_pdf_uses_vision_ocr_for_later_and_mixed_pages():
     source = CHAT_APP.read_text(encoding="utf-8")
     assert "import pypdfium2 as pdfium" in source
-    assert "page.render(scale=2.0)" in source
+    assert "page_limit = 40" in source
+    assert "len(text.strip()) < 180" in source
+    assert "page.render(scale=2.5)" in source
     assert "llm.describe_image(" in source
-    assert "Transcribe every visible question" in source
-    assert "No readable text was extracted from this PDF" in source
+    assert "Transcribe every visible question" not in source
+    assert "Transcribe every visible question" not in source
+    assert "later pages such as page 20" in source
+    assert "OCR diagnostics" in source
+    assert "min(len(pdf), 8)" not in source
