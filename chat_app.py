@@ -14,6 +14,7 @@ import streamlit.components.v1 as components
 
 import library
 import llm
+import math_tools
 from db_utils import is_safe_select, log_event, log_usage_event
 
 STOP_WORDS = {
@@ -1216,6 +1217,10 @@ def render_ai_chat_interface(
                                 st.session_state["show_canvas"] = True
                                 st.rerun()
                             _render_message_tools(msg["content"], idx, active_llm_cfg)
+
+        # Dedicated symbolic mathematics tools are available to every authenticated role.
+        with st.expander("🧮 Mathematics Tools — Algebra, Trigonometry & Calculus", expanded=False):
+            math_tools.render_math_tools()
 
         # --- PROMPT TEMPLATES, ATTACHMENTS, STT & CHAT INPUT ---
         with st.expander("📎 Attach Files / Images & Prompt Templates", expanded=False):
