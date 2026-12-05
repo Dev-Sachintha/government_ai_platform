@@ -581,53 +581,77 @@ def _parse_uploaded_attachments(files, llm_cfg: dict, vision_model: str) -> str:
         try:
             if lower.endswith(".pdf"):
                 reader = pypdf.PdfReader(io.BytesIO(data))
-                pages = list(reader.pages[:20])
+                # Keep page numbers intact and inspect each page independently. A PDF may
+                # contain selectable text on some pages and scanned images on others.
+                page_limit = 40
+                pages = list(reader.pages[:page_limit])
                 pages_txt = [p.extract_text() or "" for p in pages]
-                extracted = "\n".join(
-                    f"[Page {i + 1}]\n{text}" for i, text in enumerate(pages_txt) if text.strip()
-                )
-                # Scanned papers often have no embedded text. Render pages and OCR them.
-                if len(extracted.strip()) < 250:
+                page_results = {
+                    i: text.strip()
+                    for i, text in enumerate(pages_txt)
+                    if text.strip()
+                }
+                # OCR every low-text page, not just the first pages of the document.
+                # This catches mixed PDFs and later pages such as page 20 of exam papers.
+                ocr_page_indexes = [
+                    i for i, text in enumerate(pages_txt)
+                    if len(text.strip()) < 180
+                ][:40]
+                ocr_errors = []
+                if ocr_page_indexes:
                     try:
                         import pypdfium2 as pdfium
 
                         ready, reason = llm.vision_ready(llm_cfg, vision_model)
                         if ready:
                             pdf = pdfium.PdfDocument(data)
-                            ocr_pages = []
-                            for page_no in range(min(len(pdf), 8)):
+                            for page_no in ocr_page_indexes:
                                 page = pdf[page_no]
-                                pil_image = page.render(scale=2.0).to_pil().convert("RGB")
-                                image_buffer = io.BytesIO()
-                                pil_image.save(image_buffer, format="JPEG", quality=88)
-                                page_text = llm.describe_image(
-                                    llm_cfg,
-                                    image_buffer.getvalue(),
-                                    "Read this scanned mathematics examination page carefully. "
-                                    "Transcribe every visible question, Sinhala text, mathematical "
-                                    "symbol, diagram label, equation, and answer choice. Preserve "
-                                    "the original numbering and mathematical notation. Do not solve "
-                                    "the questions; only transcribe them accurately.",
-                                    vision_model,
-                                    timeout=180,
-                                )
-                                if page_text.strip():
-                                    ocr_pages.append(f"[OCR Page {page_no + 1}]\n{page_text}")
-                                page.close()
+                                try:
+                                    pil_image = page.render(scale=2.5).to_pil().convert("RGB")
+                                    image_buffer = io.BytesIO()
+                                    pil_image.save(image_buffer, format="JPEG", quality=92)
+                                    page_text = llm.describe_image(
+                                        llm_cfg,
+                                        image_buffer.getvalue(),
+                                        "Carefully read this complete scanned mathematics examination page. "
+                                        "Transcribe every visible question, Sinhala text, mathematical "
+                                        "symbol, diagram label, equation, table, and answer choice. "
+                                        "Preserve the original question numbering and notation. Do not "
+                                        "solve the questions. If any part is unreadable, mark that part "
+                                        "as [unreadable] rather than guessing.",
+                                        vision_model,
+                                        timeout=240,
+                                    )
+                                    if page_text.strip():
+                                        page_results[page_no] = page_text.strip()
+                                    else:
+                                        ocr_errors.append(f"page {page_no + 1}: vision model returned no text")
+                                except Exception as page_error:
+                                    ocr_errors.append(f"page {page_no + 1}: {page_error}")
+                                finally:
+                                    page.close()
                             pdf.close()
-                            if ocr_pages:
-                                extracted = "\n\n".join(ocr_pages)
                         else:
-                            extracted += (
-                                "\n[OCR unavailable: configure a working image-capable "
-                                f"vision model. {reason}]"
-                            )
+                            ocr_errors.append(f"Vision OCR unavailable: {reason}")
                     except Exception as ocr_error:
-                        extracted += f"\n[Scanned PDF OCR failed: {ocr_error}]"
+                        ocr_errors.append(f"PDF OCR setup failed: {ocr_error}")
+
+                extracted = "\n\n".join(
+                    f"[Page {page_no + 1}]\n{page_results[page_no]}"
+                    for page_no in sorted(page_results)
+                )
+                if len(reader.pages) > page_limit:
+                    extracted += (
+                        f"\n\n[Notice: only the first {page_limit} pages were processed; "
+                        f"the PDF contains {len(reader.pages)} pages.]"
+                    )
+                if ocr_errors:
+                    extracted += "\n\n[OCR diagnostics]\n" + "\n".join(ocr_errors)
                 blocks.append(
                     f"[Attached PDF: {name} | Pages: {len(reader.pages)}]\n"
-                    + (extracted[:18000] if extracted.strip() else
-                       "[No readable text was extracted from this PDF. It may be scanned; OCR was unavailable or returned no text.]")
+                    + (extracted[:24000] if extracted.strip() else
+                       "[No readable text was extracted. Check that a working image-capable LLM_VISION_MODEL is configured in Streamlit Secrets.]")
                 )
             elif lower.endswith(".csv"):
                 df = pd.read_csv(io.BytesIO(data))
