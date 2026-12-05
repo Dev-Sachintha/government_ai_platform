@@ -1218,9 +1218,10 @@ def render_ai_chat_interface(
                                 st.rerun()
                             _render_message_tools(msg["content"], idx, active_llm_cfg)
 
-        # Dedicated symbolic mathematics tools are available to every authenticated role.
-        with st.expander("🧮 Mathematics Tools — Algebra, Trigonometry & Calculus", expanded=False):
-            math_tools.render_math_tools()
+        # Unified advanced calculator is available to every authenticated role.
+        import advanced_calculator
+        with st.expander("🧮 Advanced Scientific & Graphing Calculator", expanded=False):
+            advanced_calculator.render_advanced_calculator()
 
         # --- PROMPT TEMPLATES, ATTACHMENTS, STT & CHAT INPUT ---
         with st.expander("📎 Attach Files / Images & Prompt Templates", expanded=False):
