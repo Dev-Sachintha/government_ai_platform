@@ -650,7 +650,7 @@ def _response_language_instruction(user_prompt: str, attachment_context: str) ->
     """Select the response language from the actual request and source document."""
     combined = f"{user_prompt}\n{attachment_context}"
     explicitly_english = re.search(
-        r"\b(reply|answer|respond)\s+in\s+english\b|ඉංග්‍රීසියෙන්\\s*(පිළිතුරු|ලියන්න)",
+        r"\b(reply|answer|respond)\s+in\s+english\b|ඉංග්‍රීසියෙන්\s*(පිළිතුරු|ලියන්න)",
         user_prompt, re.IGNORECASE,
     )
     if explicitly_english:
