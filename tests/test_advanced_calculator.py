@@ -8,6 +8,10 @@ def test_scientific_calculator_exact_numeric_evaluation():
     assert scientific_value("sin(pi/6) + sqrt(25)") == sp.Float("5.5")
 
 
+def test_scientific_degree_mode_converts_trigonometric_arguments():
+    assert scientific_value("sin(30)", "Degrees") == sp.Float("0.5")
+
+
 def test_matrix_operations_cover_determinant_inverse_and_rref():
     assert matrix_operation("Determinant", "1,2;3,4") == -2
     assert matrix_operation("Inverse", "1,2;3,4") == sp.Matrix([[-2, 1], [sp.Rational(3, 2), sp.Rational(-1, 2)]])
