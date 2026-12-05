@@ -398,9 +398,37 @@ def stream_generate(
                 continue
 
 
+def _normalize_image_for_vision(image_bytes: bytes, max_side: int = 2400) -> bytes:
+    """Decode PNG/JPEG/WebP uploads safely and send a correctly labelled JPEG to vision APIs."""
+    try:
+        from PIL import Image, ImageOps
+
+        with Image.open(io.BytesIO(image_bytes)) as source:
+            source.load()
+            image = ImageOps.exif_transpose(source)
+            if image.mode in ("RGBA", "LA") or "transparency" in image.info:
+                rgba = image.convert("RGBA")
+                background = Image.new("RGB", rgba.size, "white")
+                background.paste(rgba, mask=rgba.getchannel("A"))
+                image = background
+            else:
+                image = image.convert("RGB")
+            image.thumbnail((max_side, max_side))
+            output = io.BytesIO()
+            image.save(output, format="JPEG", quality=92, optimize=True)
+            return output.getvalue()
+    except Exception as exc:
+        raise LLMError(
+            "The uploaded image could not be decoded. Please upload a valid PNG, JPG, or WebP image."
+        ) from exc
+
+
 def describe_image(
-    cfg: dict, jpeg: bytes, prompt: str, model: str, timeout: int = 600
+    cfg: dict, image_bytes: bytes, prompt: str, model: str, timeout: int = 600
 ) -> str:
+    # Streamlit supplies original PNG/JPG/WebP bytes. Normalize before base64 encoding:
+    # all provider payloads below explicitly declare image/jpeg.
+    jpeg = _normalize_image_for_vision(image_bytes)
     b64 = base64.b64encode(jpeg).decode()
     provider = cfg["provider"]
     vcfg = dict(cfg, model=model)
@@ -411,7 +439,7 @@ def describe_image(
             "prompt": prompt,
             "images": [b64],
             "stream": False,
-            "options": {"temperature": 0.2, "repeat_penalty": 1.15, "num_predict": 400},
+            "options": {"temperature": 0.2, "repeat_penalty": 1.15, "num_predict": 4000},
         }
         resp = _post(cfg, "/api/generate", payload, timeout)
         _raise_for_status(vcfg, resp)
@@ -421,7 +449,7 @@ def describe_image(
         payload = {
             "model": model,
             "temperature": 0.2,
-            "max_tokens": 1500,
+            "max_tokens": 4000,
             "messages": [
                 {
                     "role": "user",
@@ -441,7 +469,7 @@ def describe_image(
 
     payload = {
         "model": model,
-        "max_tokens": 500,
+        "max_tokens": 4000,
         "temperature": 0.2,
         "messages": [
             {
@@ -545,7 +573,14 @@ def resolve_vision_model(cfg: dict, preferred: str) -> str:
     if key in _working_vision:
         return _working_vision[key]
     ids = list_models(cfg)
-    if not ids or preferred in ids:
+    # Do not keep using the main text-only model (for example gpt-oss) as a
+    # vision model just because it appears in the provider's model catalogue.
+    preferred_is_text_only = any(
+        marker in (preferred or "").lower() for marker in _NOT_VISION
+    )
+    if not ids:
+        return preferred
+    if preferred in ids and not preferred_is_text_only:
         return preferred
     cands = vision_candidates(cfg)
     return cands[0] if cands else preferred
