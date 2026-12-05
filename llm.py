@@ -8,6 +8,7 @@ Providers (set LLM_PROVIDER in Streamlit "Secrets" or as an environment variable
 """
 
 import base64
+import io
 import json
 import os
 import random
