@@ -215,7 +215,7 @@ def render_advanced_calculator():
                     values = np.linspace(xmin, xmax, 600)
                     with np.errstate(all="ignore"):
                         y = np.asarray(fn(values), dtype=float)
-                    y = np.broadcast_to(y, values.shape)
+                    y = np.array(np.broadcast_to(y, values.shape), dtype=float, copy=True)
                     y[~np.isfinite(y)] = np.nan
                     fig = go.Figure(go.Scatter(x=values, y=y, mode="lines", name=f"y = {graph_expr}"))
                     fig.update_layout(xaxis_title="x", yaxis_title="f(x)", template="plotly_white")
@@ -238,7 +238,7 @@ def render_advanced_calculator():
                     xx, yy = np.meshgrid(axis, axis)
                     with np.errstate(all="ignore"):
                         zz = np.asarray(fn(xx, yy), dtype=float)
-                    zz = np.broadcast_to(zz, xx.shape)
+                    zz = np.array(np.broadcast_to(zz, xx.shape), dtype=float, copy=True)
                     zz[~np.isfinite(zz)] = np.nan
                     fig = go.Figure(data=[go.Surface(x=xx, y=yy, z=zz, colorscale="Viridis")])
                     fig.update_layout(scene={"xaxis_title": "x", "yaxis_title": "y", "zaxis_title": "f(x,y)"},
