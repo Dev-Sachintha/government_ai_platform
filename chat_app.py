@@ -697,7 +697,7 @@ def _parse_uploaded_attachments(files, llm_cfg: dict, vision_model: str) -> str:
                         vision_model,
                         timeout=240,
                     )
-                    blocks.append(f"[Attached Image Analysis: {name}]\\n{desc}")
+                    blocks.append(f"[Attached Image Analysis: {name}]\n{desc}")
                 except llm.LLMError as image_error:
                     blocks.append(
                         f"[Attached Image: {name} | Vision processing failed: {image_error}]"
