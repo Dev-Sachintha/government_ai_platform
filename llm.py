@@ -137,7 +137,7 @@ def _post(cfg: dict, path: str, payload: dict, timeout: int) -> requests.Respons
             f"Cannot reach the AI service at {cfg['base_url']}. Check LLM_BASE_URL."
         )
     except requests.exceptions.Timeout:
-        raise LLMError("The AI model took too long to respond. Try a shorter question.")
+        raise LLMError("The AI model took too long to respond. Try a shorter question.", kind="temporary")
 
 
 _NON_CHAT = (
