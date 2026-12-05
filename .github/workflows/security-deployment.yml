@@ -31,7 +31,7 @@ jobs:
       - name: Compile application modules
         run: python -m py_compile app.py chat_app.py
       - name: Run security regression tests
-        run: python -m pytest -q tests/test_auth_security.py tests/test_holomotion_responsive.py
+        run: python -m pytest -q tests/test_auth_security.py tests/test_holomotion_responsive.py tests/test_llm_vision_images.py
 
   deployment-smoke-test:
     name: Streamlit deployment verification
