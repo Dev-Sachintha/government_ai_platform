@@ -12,9 +12,9 @@ from math_tools import (
 
 
 def test_algebra_simplifies_expands_and_factors_exactly():
-    assert _calculate_algebra("Simplify", "(x^2 - 1)/(x - 1)") == sp.simplify((sp.Symbol("x")**2 - 1)/(sp.Symbol("x") - 1))
-    assert _calculate_algebra("Expand", "(x + 2)^2") == sp.Symbol("x")**2 + 4*sp.Symbol("x") + 4
-    assert _calculate_algebra("Factor", "x^2 - 5*x + 6") == (sp.Symbol("x") - 3)*(sp.Symbol("x") - 2)
+    assert _calculate_algebra("Simplify", "(x^2 - 1)/(x - 1)") == sp.simplify((sp.Symbol("x", real=True)**2 - 1)/(sp.Symbol("x", real=True) - 1))
+    assert _calculate_algebra("Expand", "(x + 2)^2") == sp.Symbol("x", real=True)**2 + 4*sp.Symbol("x", real=True) + 4
+    assert _calculate_algebra("Factor", "x^2 - 5*x + 6") == (sp.Symbol("x", real=True) - 3)*(sp.Symbol("x", real=True) - 2)
 
 
 def test_algebra_solves_equations_and_inequalities():
@@ -39,8 +39,8 @@ def test_trigonometry_keeps_exact_values_and_solves_equations():
 
 
 def test_calculus_derivative_integrals_limits_and_series():
-    assert _calculate_calculus("Differentiate", "x^3 + 2*x") == 3*sp.Symbol("x")**2 + 2
-    assert _calculate_calculus("Integrate", "2*x") == sp.Symbol("x")**2
+    assert _calculate_calculus("Differentiate", "x^3 + 2*x") == 3*sp.Symbol("x", real=True)**2 + 2
+    assert _calculate_calculus("Integrate", "2*x") == sp.Symbol("x", real=True)**2
     assert _calculate_calculus("Definite integral", "x", lower="0", upper="2") == 2
     assert _calculate_calculus("Limit", "sin(x)/x", point="0") == 1
     series = _calculate_calculus("Taylor series", "exp(x)", point="0", order=3)
