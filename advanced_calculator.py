@@ -56,9 +56,10 @@ def matrix_operation(operation: str, first: str, second: str = ""):
 def scientific_value(expression: str, angle_mode: str = "Radians"):
     expr = parse_expression(expression)
     if angle_mode == "Degrees":
-        expr = expr.xreplace({sp.sin: lambda x: sp.sin(x * sp.pi / 180),
-                              sp.cos: lambda x: sp.cos(x * sp.pi / 180),
-                              sp.tan: lambda x: sp.tan(x * sp.pi / 180)})
+        expr = expr.replace(
+            lambda node: isinstance(node, sp.Function) and node.func in (sp.sin, sp.cos, sp.tan),
+            lambda node: node.func(node.args[0] * sp.pi / 180),
+        )
     if expr.free_symbols:
         raise ValueError("Scientific evaluation requires a numeric expression without variables.")
     return sp.N(expr, 15)
@@ -136,12 +137,9 @@ def render_advanced_calculator():
                 if operation == "Trigonometric identity simplification":
                     result = sp.trigsimp(parse_expression(expr))
                 elif operation == "Solve equation":
-                    rel = sp.sympify(str(expr).replace("^", "**"), locals={variable: x, "sin": sp.sin, "cos": sp.cos, "tan": sp.tan})
-                    if "=" in expr:
-                        left, right = expr.split("=", 1)
-                        result = sp.solve(sp.Eq(parse_expression(left), parse_expression(right)), x)
-                    else:
-                        result = sp.solve(parse_expression(expr), x)
+                    from math_tools import parse_relation
+                    rel = parse_relation(expr)
+                    result = sp.solve(rel, x) if isinstance(rel, sp.Equality) else sp.solve(sp.Eq(rel, 0), x)
                 elif operation == "Solve inequality":
                     from math_tools import parse_relation
                     result = sp.solve_univariate_inequality(parse_relation(expr), x, relational=False)
