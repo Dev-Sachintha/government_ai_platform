@@ -137,7 +137,7 @@ def _post(cfg: dict, path: str, payload: dict, timeout: int) -> requests.Respons
             f"Cannot reach the AI service at {cfg['base_url']}. Check LLM_BASE_URL."
         )
     except requests.exceptions.Timeout:
-        raise LLMError("The AI model took too long to respond. Try a shorter question.")
+        raise LLMError("The AI model took too long to respond. Try a shorter question.", kind="timeout")
 
 
 _NON_CHAT = (
@@ -196,8 +196,11 @@ def _raise_for_status(cfg: dict, resp: requests.Response) -> None:
         raise LLMError(_not_found_message(cfg), kind="no_model")
     if resp.status_code == 429:
         raise LLMError(
-            "The AI service rate limit was reached. Wait a minute and try again."
+            "The AI service rate limit was reached. Wait a minute and try again.",
+            kind="rate_limit",
         )
+    if resp.status_code >= 500:
+        raise LLMError(f"AI service temporarily unavailable ({resp.status_code}): {body}", kind="server_error")
     raise LLMError(f"AI service error {resp.status_code}: {body}")
 
 
@@ -590,6 +593,31 @@ def resolve_vision_model(cfg: dict, preferred: str) -> str:
 def remember_vision_model(cfg: dict, model: str) -> None:
     if cfg.get("provider") == "openai":
         _working_vision[cfg.get("base_url", "")] = model
+
+def describe_image_with_fallback(cfg: dict, image_bytes: bytes, prompt: str,
+                                 preferred_model: str, timeout: int = 600,
+                                 max_alternates: int = 3) -> str:
+    """Retry other advertised vision models after model, rate-limit, or server failures."""
+    selected = resolve_vision_model(cfg, preferred_model)
+    candidates = [selected]
+    if cfg.get("provider") == "openai":
+        candidates.extend(vision_candidates(cfg, exclude=candidates)[:max_alternates])
+    last_error = None
+    for model in candidates:
+        try:
+            result = describe_image(cfg, image_bytes, prompt, model, timeout=timeout)
+            if not str(result or "").strip():
+                raise LLMError("The vision model returned an empty response.", kind="empty_response")
+            remember_vision_model(cfg, model)
+            return result
+        except LLMError as exc:
+            last_error = exc
+            if exc.kind not in {"no_model", "no_vision", "rate_limit", "server_error",
+                                "timeout", "connection", "empty_response"}:
+                raise
+    if last_error:
+        raise last_error
+    raise LLMError("No image-capable vision model is available.", kind="no_vision")
 
 
 def _translation_chunks(text: str, max_chars: int = 2800) -> list[str]:
