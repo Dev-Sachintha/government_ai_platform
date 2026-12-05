@@ -51,8 +51,7 @@ def test_scanned_pdf_uses_vision_ocr_for_later_and_mixed_pages():
     assert "len(text.strip()) < 180" in source
     assert "page.render(scale=2.5)" in source
     assert "llm.describe_image(" in source
-    assert "Transcribe every visible question" not in source
-    assert "Transcribe every visible question" not in source
+    assert "Carefully read this complete scanned mathematics examination page." in source
     assert "later pages such as page 20" in source
     assert "OCR diagnostics" in source
     assert "min(len(pdf), 8)" not in source
