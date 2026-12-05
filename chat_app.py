@@ -1241,7 +1241,13 @@ def render_ai_chat_interface(
             )
 
             math_template_prompt = PROMPT_TEMPLATES["🧮 Advanced Mathematics & Calculations"]
-            is_math_template = (\n                user_prompt.strip() == math_template_prompt.strip()\n                or bool(re.search(\n                    r"advanced mathematics tutor|problem-solving assistant|solve.{0,40}mathematics problem",\n                    user_prompt, re.IGNORECASE,\n                ))\n            )
+            is_math_template = (
+                user_prompt.strip() == math_template_prompt.strip()
+                or bool(re.search(
+                    r"advanced mathematics tutor|problem-solving assistant|solve.{0,40}mathematics problem",
+                    user_prompt, re.IGNORECASE,
+                ))
+            )
             math_attachment_present = bool(attachment_context.strip())
             math_language_hint = (
                 "The attached problem text contains Sinhala characters. Answer entirely in Sinhala, "
