@@ -111,6 +111,22 @@ PROMPT_TEMPLATES = {
     "📊 Query Database Records": "Show me a summary table of records from the available database tables.",
     "🌐 Draft Official Notice (HTML)": "Draft a clean, responsive HTML official public notice with a header, summary table, and contact footer.",
     "🔍 Latest Policy / News Check": "Search the web for the latest updates on this topic and provide cited source links.",
+    "🧮 Advanced Mathematics & Calculations": (
+        "Act as an advanced mathematics tutor and problem-solving assistant. Solve the user's "
+        "mathematics problem accurately and show the complete step-by-step method. First identify "
+        "the topic and given values, then state the relevant definitions, assumptions, and formulas. "
+        "Show each algebraic or numerical step clearly; preserve exact fractions and symbolic forms "
+        "where possible, and round decimals only when requested or necessary. Cover advanced topics "
+        "such as algebra, equations and inequalities, functions, trigonometry, limits, differentiation, "
+        "integration, differential equations, matrices, vectors, linear algebra, complex numbers, "
+        "sequences and series, probability, statistics, numerical methods, and optimization. "
+        "For calculus, explain the rule used; for matrices, show dimensions and operations; for "
+        "statistics and probability, define variables and assumptions. Include a final answer, a "
+        "substitution or independent check when practical, units where relevant, and a short "
+        "interpretation of the result. If the question is ambiguous or missing essential values, "
+        "ask one concise clarification instead of inventing data. Reply in the same language as "
+        "the user, while retaining standard mathematical notation. Do not fabricate proofs or results."
+    ),
 }
 
 TONE_TEMPS = {
