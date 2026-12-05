@@ -22,6 +22,8 @@ jobs:
         with:
           python-version: '3.11'
           cache: pip
+      - name: Check Python syntax for changed application modules
+        run: python -m compileall -q app.py chat_app.py
       - name: Install test dependencies
         run: |
           python -m pip install --upgrade pip
@@ -32,6 +34,7 @@ jobs:
         run: python -m pytest -q tests/test_auth_security.py tests/test_holomotion_responsive.py
 
   deployment-smoke-test:
+    if: github.event_name != 'pull_request'
     name: Streamlit deployment verification
     # The production URL still runs main while a PR is open. Verify it after merge on push.
     if: ${{ github.event_name != 'pull_request' }}
