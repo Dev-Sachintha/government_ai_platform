@@ -137,7 +137,7 @@ def _post(cfg: dict, path: str, payload: dict, timeout: int) -> requests.Respons
             f"Cannot reach the AI service at {cfg['base_url']}. Check LLM_BASE_URL."
         )
     except requests.exceptions.Timeout:
-        raise LLMError("The AI model took too long to respond. Try a shorter question.")
+        raise LLMError("The AI model took too long to respond. Try a shorter question.", kind="temporary")
 
 
 _NON_CHAT = (
@@ -177,13 +177,26 @@ def _not_found_message(cfg: dict) -> str:
 def _raise_for_status(cfg: dict, resp: requests.Response) -> None:
     if resp.status_code == 200:
         return
-    body = resp.text[:300]
-    if resp.status_code == 400 and "must be a string" in body:
-        hint = " See console.groq.com/docs/vision for the current vision models." if "groq.com" in cfg.get("base_url", "") else ""
+    body = resp.text[:500]
+    body_lower = body.lower()
+    image_capability_error = any(
+        marker in body_lower
+        for marker in (
+            "must be a string", "image_url", "image_url.url", "image input",
+            "image content", "vision", "multimodal", "does not support image",
+            "unsupported image", "image is not supported",
+        )
+    )
+    if resp.status_code == 400 and image_capability_error:
+        hint = (
+            " Check the provider's current vision-model list and set LLM_VISION_MODEL "
+            "in Streamlit Secrets."
+        )
+        if "groq.com" in cfg.get("base_url", ""):
+            hint += " Groq vision model availability can change."
         raise LLMError(
-            f"The AI model '{cfg.get('model', '')}' can only read text, not pictures. "
-            "Add LLM_VISION_MODEL in the app's Secrets (Manage app > Settings > Secrets) with a model that "
-            "understands images." + hint,
+            f"The selected model '{cfg.get('model', '')}' rejected image input. "
+            "It may be text-only or may not support this image format." + hint,
             kind="no_vision",
         )
     if resp.status_code == 500 and "repeat" in body.lower():
@@ -196,7 +209,13 @@ def _raise_for_status(cfg: dict, resp: requests.Response) -> None:
         raise LLMError(_not_found_message(cfg), kind="no_model")
     if resp.status_code == 429:
         raise LLMError(
-            "The AI service rate limit was reached. Wait a minute and try again."
+            "The AI service rate limit was reached. Wait a moment and try again.",
+            kind="rate_limit",
+        )
+    if resp.status_code in (408, 500, 502, 503, 504):
+        raise LLMError(
+            f"The AI service is temporarily unavailable (HTTP {resp.status_code}).",
+            kind="temporary",
         )
     raise LLMError(f"AI service error {resp.status_code}: {body}")
 

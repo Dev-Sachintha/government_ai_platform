@@ -23,15 +23,15 @@ jobs:
           python-version: '3.11'
           cache: pip
       - name: Check Python syntax for changed application modules
-        run: python -m compileall -q app.py chat_app.py
+        run: python -m compileall -q app.py chat_app.py llm.py
       - name: Install test dependencies
         run: |
           python -m pip install --upgrade pip
           python -m pip install pytest streamlit pyotp cryptography 'qrcode[pil]'
       - name: Compile application modules
-        run: python -m py_compile app.py chat_app.py
+        run: python -m py_compile app.py chat_app.py llm.py
       - name: Run security regression tests
-        run: python -m pytest -q tests/test_auth_security.py tests/test_holomotion_responsive.py
+        run: python -m pytest -q tests/test_auth_security.py tests/test_holomotion_responsive.py tests/test_llm_vision_images.py
 
   deployment-smoke-test:
     name: Streamlit deployment verification

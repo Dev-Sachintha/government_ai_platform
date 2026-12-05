@@ -570,34 +570,49 @@ def _live_web_search(query: str, max_results: int = 4) -> list[dict]:
 
 
 def _describe_attachment_image(data: bytes, prompt: str, llm_cfg: dict, vision_model: str, timeout: int = 180) -> str:
-    """Read an uploaded image using a working vision model, retrying compatible alternatives."""
+    """Read an uploaded image with model fallback and bounded retries for temporary failures."""
     selected_model = llm.resolve_vision_model(llm_cfg, vision_model)
     ready, reason = llm.vision_ready(llm_cfg, selected_model)
     if not ready:
         raise llm.LLMError(reason + " (Image attachments require an image-capable model.)")
 
-    try:
-        result = llm.describe_image(llm_cfg, data, prompt, selected_model, timeout=timeout)
-    except llm.LLMError as first_error:
-        if first_error.kind not in ("no_model", "no_vision"):
-            raise
-        result, last_error = None, first_error
-        for alternate in llm.vision_candidates(llm_cfg, exclude=(selected_model,))[:3]:
+    candidates = [selected_model]
+    candidates.extend(
+        model for model in llm.vision_candidates(llm_cfg, exclude=(selected_model,))
+        if model not in candidates
+    )
+    last_error = None
+    for candidate in candidates[:4]:
+        for attempt in range(3):
             try:
-                result = llm.describe_image(llm_cfg, data, prompt, alternate, timeout=timeout)
-                selected_model = alternate
-                break
-            except llm.LLMError as alternate_error:
-                last_error = alternate_error
-                if alternate_error.kind not in ("no_model", "no_vision"):
-                    raise
-        if result is None:
-            raise last_error
-    if not str(result or "").strip():
-        raise llm.LLMError("The vision model returned no readable text for this image.")
-    llm.remember_vision_model(llm_cfg, selected_model)
-    return result
+                result = llm.describe_image(
+                    llm_cfg, data, prompt, candidate, timeout=timeout
+                )
+                if not str(result or "").strip():
+                    raise llm.LLMError(
+                        f"Vision model '{candidate}' returned no readable text.",
+                        kind="no_vision",
+                    )
+                llm.remember_vision_model(llm_cfg, candidate)
+                return result
+            except llm.LLMError as error:
+                last_error = error
+                if error.kind in ("rate_limit", "temporary") and attempt < 2:
+                    time.sleep(min(2 ** (attempt + 1), 8))
+                    continue
+                if error.kind in ("no_model", "no_vision"):
+                    break
+                raise
 
+    if last_error:
+        raise llm.LLMError(
+            "Image processing failed after trying the configured vision model "
+            "and available alternatives. Last error: " + str(last_error)
+        ) from last_error
+    raise llm.LLMError(
+        "No compatible image-capable model is available. Configure LLM_VISION_MODEL "
+        "in Streamlit Secrets with a provider-supported vision model."
+    )
 
 def _parse_uploaded_attachments(files, llm_cfg: dict, vision_model: str) -> str:
     """Extract text and OCR scanned PDF pages, preserving mathematical notation where possible."""
