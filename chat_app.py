@@ -570,34 +570,20 @@ def _live_web_search(query: str, max_results: int = 4) -> list[dict]:
 
 
 def _describe_attachment_image(data: bytes, prompt: str, llm_cfg: dict, vision_model: str, timeout: int = 180) -> str:
-    """Read an uploaded image using a working vision model, retrying compatible alternatives."""
+    """Read an uploaded image and retry other advertised vision models on transient failures."""
     selected_model = llm.resolve_vision_model(llm_cfg, vision_model)
     ready, reason = llm.vision_ready(llm_cfg, selected_model)
     if not ready:
         raise llm.LLMError(reason + " (Image attachments require an image-capable model.)")
-
     try:
-        result = llm.describe_image(llm_cfg, data, prompt, selected_model, timeout=timeout)
-    except llm.LLMError as first_error:
-        if first_error.kind not in ("no_model", "no_vision"):
-            raise
-        result, last_error = None, first_error
-        for alternate in llm.vision_candidates(llm_cfg, exclude=(selected_model,))[:3]:
-            try:
-                result = llm.describe_image(llm_cfg, data, prompt, alternate, timeout=timeout)
-                selected_model = alternate
-                break
-            except llm.LLMError as alternate_error:
-                last_error = alternate_error
-                if alternate_error.kind not in ("no_model", "no_vision"):
-                    raise
-        if result is None:
-            raise last_error
-    if not str(result or "").strip():
-        raise llm.LLMError("The vision model returned no readable text for this image.")
-    llm.remember_vision_model(llm_cfg, selected_model)
-    return result
-
+        return llm.describe_image_with_fallback(
+            llm_cfg, data, prompt, selected_model, timeout=timeout, max_alternates=3
+        )
+    except llm.LLMError as error:
+        raise llm.LLMError(
+            f"Vision processing failed after trying available models: {error}",
+            kind=error.kind,
+        ) from error
 
 def _parse_uploaded_attachments(files, llm_cfg: dict, vision_model: str) -> str:
     """Extract text and OCR scanned PDF pages, preserving mathematical notation where possible."""
